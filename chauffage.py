@@ -332,7 +332,7 @@ def notifier(titre: str, message: str, priorite: int = 3, tags: list | None = No
     if not sujet:
         return
     corps = {"topic": sujet, "title": titre, "message": message, "priority": priorite,
-             "tags": tags or [], "click": "https://julienmiron.github.io/chauffage-flexd/"}
+             "tags": tags or [], "click": "https://julienmiron.ca/chauffage-flexd/"}
     try:
         requete("https://ntfy.sh/", methode="POST", donnees=json.dumps(corps).encode(),
                 entetes={"Content-Type": "application/json"})

@@ -130,7 +130,7 @@ async function chargerStatut() {
 
 async function chargerVerification() {
   try {
-    const r = await fetch(`https://api.github.com/repos/${DEPOT}/actions/runs?per_page=1&status=completed`);
+    const r = await fetch(`https://api.github.com/repos/${DEPOT}/actions/workflows/chauffage.yml/runs?per_page=1&status=completed`);
     const d = await r.json();
     const run = d.workflow_runs && d.workflow_runs[0];
     if (!run) return;

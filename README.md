@@ -44,7 +44,7 @@ Note : dans un dépôt public, GitHub désactive les tâches planifiées après 
 
 ## Statut et notifications
 
-- **Page de statut** : https://julienmiron.github.io/chauffage-flexd/ (à ajouter à l'écran d'accueil du cellulaire).
+- **Page de statut** : https://julienmiron.ca/chauffage-flexd/ (à ajouter à l'écran d'accueil du cellulaire).
   Elle lit `docs/statut.json`, que le script met à jour quand quelque chose change. Aucune donnée de la maison n'y figure.
 - **Notifications** : appli [ntfy](https://ntfy.sh) (iOS/Android), abonnement au sujet gardé dans le secret `NTFY_TOPIC`.
   Envoyées quand un pic est annoncé, au début du préchauffage, du pic et du retour, et en cas d'erreur.
