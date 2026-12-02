@@ -47,13 +47,15 @@ jobs:
           SIMULATION: ${{ inputs.simulation && '1' || '0' }}
           MAINTENANT: ${{ inputs.maintenant }}
           EVENEMENT_TEST: ${{ inputs.evenement_test }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
 
-      - name: Enregistrer le journal
+      - name: Enregistrer le journal et le statut
+        if: always()
         run: |
-          if [ -n "$(git status --porcelain journal.csv)" ]; then
+          if [ -n "$(git status --porcelain journal.csv docs/statut.json)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add journal.csv
-            git commit -m "Journal du chauffage"
+            git add journal.csv docs/statut.json 2>/dev/null || git add docs/statut.json
+            git commit -m "Statut du chauffage"
             git pull --rebase && git push
           fi

@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chauffage</title>
+<meta name="theme-color" content="#f4f1ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#16181b" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone-192.png">
+<link rel="apple-touch-icon" href="icone-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Chauffage">
+<style>
+  :root {
+    --fond: #f4f1ec; --carte: #ffffff; --texte: #1d1f22; --doux: #6b6f76; --trait: #e4dfd6;
+    --accent: #3f8f5b; --accent-fond: #e7f2ea;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --fond: #16181b; --carte: #202328; --texte: #eceae6; --doux: #9a9ea5; --trait: #30343a; }
+  }
+  [data-etat="annonce"]      { --accent: #b7791f; --accent-fond: #f8eedc; }
+  [data-etat="prechauffage"] { --accent: #d4622a; --accent-fond: #fbe7dc; }
+  [data-etat="pointe"]       { --accent: #c2364a; --accent-fond: #f9e1e4; }
+  [data-etat="erreur"]       { --accent: #c2364a; --accent-fond: #f9e1e4; }
+  [data-etat="pause"]        { --accent: #6b6f76; --accent-fond: #ecebe8; }
+  @media (prefers-color-scheme: dark) {
+    :root { --accent-fond: #1f3326; }
+    [data-etat="annonce"]      { --accent-fond: #3a2f1a; }
+    [data-etat="prechauffage"] { --accent-fond: #3d2619; }
+    [data-etat="pointe"], [data-etat="erreur"] { --accent-fond: #3d1e24; }
+    [data-etat="pause"]        { --accent-fond: #2a2c30; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--fond); color: var(--texte);
+    font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    padding: max(20px, env(safe-area-inset-top)) 18px max(28px, env(safe-area-inset-bottom));
+  }
+  main { max-width: 520px; margin: 0 auto; }
+  header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 14px; }
+  header h1 { font-size: 15px; font-weight: 600; letter-spacing: .02em; color: var(--doux); margin: 0; text-transform: uppercase; }
+  #verif { font-size: 13px; color: var(--doux); }
+  #verif.alerte { color: #c2364a; font-weight: 600; }
+  .statut {
+    background: var(--accent-fond); border-radius: 22px; padding: 22px 22px 20px;
+    border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  }
+  .pastille { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600;
+    color: var(--accent); text-transform: uppercase; letter-spacing: .04em; }
+  .pastille::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
+  [data-etat="pointe"] .pastille::before, [data-etat="prechauffage"] .pastille::before { animation: pouls 1.6s infinite; }
+  @keyframes pouls { 50% { opacity: .3; } }
+  #titre { font-size: 26px; line-height: 1.2; font-weight: 700; margin: 10px 0 10px; letter-spacing: -.01em; }
+  #details p { margin: 4px 0; font-size: 16px; }
+  #depuis { margin-top: 14px; font-size: 13px; color: var(--doux); }
+  section { margin-top: 26px; }
+  h2 { font-size: 13px; font-weight: 600; color: var(--doux); text-transform: uppercase; letter-spacing: .04em; margin: 0 0 8px 4px; }
+  ul { list-style: none; margin: 0; padding: 0; background: var(--carte); border-radius: 16px; border: 1px solid var(--trait); }
+  li { padding: 13px 16px; border-top: 1px solid var(--trait); }
+  li:first-child { border-top: 0; }
+  li .sous { font-size: 14px; color: var(--doux); }
+  .vide { color: var(--doux); }
+  footer { margin-top: 28px; font-size: 12px; color: var(--doux); text-align: center; }
+  footer a { color: inherit; }
+</style>
+</head>
+<body>
+<main id="app" data-etat="aucun">
+  <header>
+    <h1>Chauffage · Flex D</h1>
+    <span id="verif"></span>
+  </header>
+
+  <div class="statut">
+    <div class="pastille" id="pastille">Chargement</div>
+    <div id="titre">…</div>
+    <div id="details"></div>
+    <div id="depuis"></div>
+  </div>
+
+  <section>
+    <h2>Prochains pics</h2>
+    <ul id="prochains"><li class="vide">…</li></ul>
+  </section>
+
+  <section>
+    <h2>Pics récents</h2>
+    <ul id="recents"><li class="vide">…</li></ul>
+  </section>
+
+  <footer>Mis à jour automatiquement · <a href="https://github.com/JulienMiron/chauffage-flexd">dépôt</a></footer>
+</main>
+
+<script>
+const DEPOT = "JulienMiron/chauffage-flexd";
+const ETIQUETTES = { aucun: "Normal", annonce: "Pic annoncé", prechauffage: "Préchauffage",
+  pointe: "Pic en cours", retour: "Fin du pic", erreur: "Erreur", pause: "En pause" };
+
+function el(tag, texte, classe) { const e = document.createElement(tag); e.textContent = texte; if (classe) e.className = classe; return e; }
+
+function ilya(date) {
+  const min = Math.round((Date.now() - date) / 60000);
+  if (min < 1) return "à l'instant";
+  if (min < 60) return `il y a ${min} min`;
+  const h = Math.floor(min / 60);
+  if (h < 48) return `il y a ${h} h`;
+  return `il y a ${Math.floor(h / 24)} jours`;
+}
+
+function liste(id, items, vide, sous) {
+  const ul = document.getElementById(id);
+  ul.replaceChildren();
+  if (!items || !items.length) { ul.append(el("li", vide, "vide")); return; }
+  for (const it of items) {
+    const li = el("li", "");
+    li.append(el("div", it.texte));
+    if (sous && it[sous]) li.append(el("div", it[sous], "sous"));
+    ul.append(li);
+  }
+}
+
+async function chargerStatut() {
+  const sources = [`https://raw.githubusercontent.com/${DEPOT}/main/docs/statut.json?t=${Date.now()}`, `statut.json?t=${Date.now()}`];
+  for (const url of sources) {
+    try { const r = await fetch(url, { cache: "no-store" }); if (r.ok) return await r.json(); } catch (e) {}
+  }
+  return null;
+}
+
+async function chargerVerification() {
+  try {
+    const r = await fetch(`https://api.github.com/repos/${DEPOT}/actions/runs?per_page=1&status=completed`);
+    const d = await r.json();
+    const run = d.workflow_runs && d.workflow_runs[0];
+    if (!run) return;
+    const quand = new Date(run.updated_at);
+    const v = document.getElementById("verif");
+    v.textContent = `Vérifié ${ilya(quand)}`;
+    const mois = new Date().getMonth();
+    const saison = mois === 11 || mois <= 2;
+    v.classList.toggle("alerte", (saison && Date.now() - quand > 45 * 60000) || run.conclusion === "failure");
+    if (run.conclusion === "failure") v.textContent += " · échec";
+  } catch (e) {}
+}
+
+async function rafraichir() {
+  const s = await chargerStatut();
+  const app = document.getElementById("app");
+  if (!s) {
+    document.getElementById("titre").textContent = "Statut indisponible";
+    document.getElementById("pastille").textContent = "Hors ligne";
+  } else {
+    app.dataset.etat = s.etat;
+    document.getElementById("pastille").textContent = ETIQUETTES[s.etat] || s.etat;
+    document.getElementById("titre").textContent = s.titre;
+    document.getElementById("details").replaceChildren(...s.details.map(t => el("p", t)));
+    document.getElementById("depuis").textContent = s.depuis
+      ? `Depuis le ${new Date(s.depuis).toLocaleString("fr-CA", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" })}`
+      : "";
+    liste("prochains", s.prochains, "Aucun pic annoncé.", "prechauffage");
+    liste("recents", s.recents, "Aucun pic cet hiver.");
+  }
+  chargerVerification();
+}
+
+rafraichir();
+setInterval(rafraichir, 2 * 60000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) rafraichir(); });
+</script>
+</body>
+</html>

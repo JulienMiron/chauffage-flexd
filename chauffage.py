@@ -16,6 +16,7 @@ Variables d'environnement :
   PAUSE=1         ne fait rien (variable de dépôt, pour suspendre l'automatisation)
   MAINTENANT      heure à simuler, ISO 8601 (tests seulement)
   EVENEMENT_TEST  événement fictif « début/fin » en ISO 8601 (tests seulement)
+  NTFY_TOPIC      sujet ntfy.sh pour les notifications (facultatif)
 """
 from __future__ import annotations
 
@@ -233,17 +234,142 @@ def journaliser(maintenant: datetime, phase: Phase, acts) -> None:
         ])
 
 
+# --------------------------------------------------------------------------- statut et notifications
+
+STATUT = ICI / "docs" / "statut.json"
+JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
+        "septembre", "octobre", "novembre", "décembre"]
+
+
+def h(d: datetime) -> str:
+    """6 h, 4 h 30"""
+    d = d.astimezone(TZ)
+    return f"{d.hour} h" if d.minute == 0 else f"{d.hour} h {d.minute:02d}"
+
+
+def jour(d: datetime, maintenant: datetime | None = None) -> str:
+    """« aujourd'hui », « demain » ou « mardi 15 décembre » (toujours la date si maintenant=None)."""
+    d = d.astimezone(TZ).date()
+    if maintenant is not None:
+        m = maintenant.astimezone(TZ).date()
+        if d == m:
+            return "aujourd'hui"
+        if d == m + timedelta(days=1):
+            return "demain"
+    return f"{JOURS[d.weekday()]} {'1er' if d.day == 1 else d.day} {MOIS[d.month - 1]}"
+
+
+def deg(x: float) -> str:
+    return f"{x:.1f}".replace(".0", "").replace(".", ",").replace("-", "−") + " °C"
+
+
+def pendant_texte(cfg: dict, temp_ext: float | None) -> str:
+    pc = cfg["pointe"]
+    pendant = pc["pendant"]
+    seuil = pc.get("seuil_grand_froid")
+    if seuil is not None and temp_ext is not None and temp_ext < seuil:
+        pendant = pc["consigne_grand_froid"]
+    return "mode Eco" if pendant == "eco" else f"consigne à {deg(float(pendant))}"
+
+
+def calculer_statut(maintenant, evts, phase, cfg, temp_fn=temperature_prevue, note=None) -> dict:
+    normale = cfg["consigne_normale"]
+    cible = normale + cfg["prechauffage"]["hausse"]
+    prochains = []
+    for debut, fin in evts:
+        if debut > maintenant and debut < maintenant + timedelta(days=7):
+            t = temp_fn(debut, cfg)
+            t = None if t is None else round(t)  # arrondi : évite un nouveau statut à chaque prévision
+            hp = heures_prechauffage(t, cfg)
+            prochains.append({
+                "debut": debut.isoformat(), "fin": fin.isoformat(),
+                "texte": f"{jour(debut, maintenant).capitalize()}, de {h(debut)} à {h(fin)}",
+                "prechauffage": f"Préchauffage à {deg(cible)} dès {h(debut - timedelta(hours=hp))}"
+                                + (f" ({deg(t)} prévu)" if t is not None else ""),
+                "temp_ext": t,
+            })
+    recents = [{"debut": d.isoformat(), "fin": f.isoformat(),
+                "texte": f"{jour(d).capitalize()}, de {h(d)} à {h(f)}"}
+               for d, f in evts if f <= maintenant][-8:][::-1]
+
+    if phase is not None and phase.nom == "pointe":
+        etat, titre = "pointe", f"Pic en cours jusqu'à {h(phase.fin)}"
+        details = [f"Chauffage réduit ({pendant_texte(cfg, phase.temp_ext)}).",
+                   f"Retour à {deg(normale)} à {h(phase.fin)}."]
+    elif phase is not None and phase.nom == "prechauffage":
+        etat, titre = "prechauffage", f"Préchauffage avant le pic de {h(phase.debut)}"
+        details = [f"Consigne à {deg(cible)} jusqu'à {h(phase.debut)}.",
+                   f"Puis {pendant_texte(cfg, phase.temp_ext)} de {h(phase.debut)} à {h(phase.fin)}."]
+    elif phase is not None and phase.nom == "retour":
+        etat, titre = "retour", f"Pic terminé à {h(phase.fin)}"
+        details = [f"Retour à {deg(normale)}."]
+    elif prochains:
+        p0 = prochains[0]
+        d0 = datetime.fromisoformat(p0["debut"])
+        etat = "annonce"
+        titre = f"Pic prévu {jour(d0, maintenant)} de {h(d0)} à {h(datetime.fromisoformat(p0['fin']))}"
+        details = [f"{p0['prechauffage']}, puis {pendant_texte(cfg, p0['temp_ext'])} pendant le pic.",
+                   f"D'ici là, consigne maintenue à {deg(normale)}."]
+    else:
+        etat, titre = "aucun", "Aucun pic prévu"
+        details = [f"Consigne maintenue à {deg(normale)}."]
+    if note:
+        details.append(note)
+    return {"etat": etat, "titre": titre, "details": details,
+            "prochains": prochains, "recents": recents}
+
+
+def lire_statut() -> dict:
+    try:
+        return json.loads(STATUT.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def notifier(titre: str, message: str, priorite: int = 3, tags: list | None = None) -> None:
+    sujet = os.environ.get("NTFY_TOPIC", "").strip()
+    if not sujet:
+        return
+    corps = {"topic": sujet, "title": titre, "message": message, "priority": priorite,
+             "tags": tags or [], "click": "https://julienmiron.github.io/chauffage-flexd/"}
+    try:
+        requete("https://ntfy.sh/", methode="POST", donnees=json.dumps(corps).encode(),
+                entetes={"Content-Type": "application/json"})
+    except Exception as e:
+        print(f"Notification non envoyée : {e}")
+
+
+def publier_statut(statut: dict, maintenant: datetime, ecrire: bool) -> None:
+    """Écrit docs/statut.json si quelque chose a changé et envoie les notifications."""
+    ancien = lire_statut()
+    cles = ("etat", "titre", "details", "prochains", "recents")
+    if all(ancien.get(k) == statut.get(k) for k in cles):
+        return
+    statut["depuis"] = maintenant.isoformat(timespec="minutes")
+    print(f"Statut : {statut['titre']} — {' '.join(statut['details'])}")
+    if not ecrire:
+        return
+    STATUT.parent.mkdir(exist_ok=True)
+    STATUT.write_text(json.dumps(statut, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+
+    deja = {p["debut"] for p in ancien.get("prochains", [])}
+    for p in statut["prochains"]:
+        if p["debut"] not in deja:
+            notifier(f"Pic annoncé : {p['texte'].lower()}", p["prechauffage"] + ".", 4, ["warning"])
+    if statut["etat"] != ancien.get("etat"):
+        icones = {"prechauffage": ["fire"], "pointe": ["zap"], "retour": ["white_check_mark"],
+                  "erreur": ["rotating_light"], "pause": ["pause_button"]}
+        if statut["etat"] in icones:
+            notifier(statut["titre"], " ".join(statut["details"]),
+                     5 if statut["etat"] == "erreur" else 3, icones[statut["etat"]])
+        elif ancien.get("etat") == "erreur":
+            notifier("Chauffage Flex D : tout refonctionne", statut["titre"] + ".", 3, ["white_check_mark"])
+
+
 # --------------------------------------------------------------------------- principal
 
-def main() -> int:
-    if os.environ.get("PAUSE", "").strip() in {"1", "oui", "true"}:
-        print("PAUSE active : rien à faire.")
-        return 0
-    simulation = os.environ.get("SIMULATION", "").strip() in {"1", "oui", "true"}
-    cfg = lire_config()
-    maintenant = (datetime.fromisoformat(os.environ["MAINTENANT"]) if os.environ.get("MAINTENANT")
-                  else datetime.now(TZ))
-
+def executer(maintenant: datetime, cfg: dict, simulation: bool) -> tuple[dict, list]:
     evts = evenements(cfg["offre"])
     if os.environ.get("EVENEMENT_TEST"):  # essai : « début/fin » en ISO 8601
         debut, fin = os.environ["EVENEMENT_TEST"].split("/")
@@ -255,7 +381,7 @@ def main() -> int:
     phase = phase_actuelle(maintenant, evts, cfg)
     if phase is None:
         print("Hors préchauffage, pointe et retour : rien à faire.")
-        return 0
+        return calculer_statut(maintenant, evts, None, cfg), []
     print(f"Phase : {phase.nom} (événement {phase.debut:%d/%m %H:%M}–{phase.fin:%H:%M}, "
           f"temp. ext. prévue {phase.temp_ext}, préchauffage {phase.heures_prechauffage} h)")
 
@@ -265,18 +391,44 @@ def main() -> int:
     etat = nest.etat()  # jamais affiché : les journaux d'exécution sont publics
     if etat["mode"] != "HEAT":
         print("Le Nest n'est pas en mode chauffage : on n'y touche pas.")
-        return 0
+        return calculer_statut(maintenant, evts, phase, cfg, note=(
+            "Le Nest n'est pas en mode chauffage : aucune action.")), []
 
     acts = actions_voulues(phase, etat, cfg)
     if not acts:
         print("Le Nest est déjà dans l'état voulu.")
-        return 0
     for action, valeur in acts:
         print(f"{'[simulation] ' if simulation else ''}{action} → {valeur}")  # valeurs de config.toml
         if not simulation:
             getattr(nest, action)(valeur)
-    if not simulation:
+    if acts and not simulation:
         journaliser(maintenant, phase, acts)
+    return calculer_statut(maintenant, evts, phase, cfg), acts
+
+
+def main() -> int:
+    simulation = os.environ.get("SIMULATION", "").strip() in {"1", "oui", "true"}
+    essai = simulation or bool(os.environ.get("MAINTENANT") or os.environ.get("EVENEMENT_TEST"))
+    maintenant = (datetime.fromisoformat(os.environ["MAINTENANT"]) if os.environ.get("MAINTENANT")
+                  else datetime.now(TZ))
+    if os.environ.get("PAUSE", "").strip() in {"1", "oui", "true"}:
+        print("PAUSE active : rien à faire.")
+        publier_statut({"etat": "pause", "titre": "Automatisation en pause",
+                        "details": ["Le script ne touche pas au thermostat (variable PAUSE)."],
+                        "prochains": [], "recents": []}, maintenant, not essai)
+        return 0
+    try:
+        cfg = lire_config()
+        statut, _ = executer(maintenant, cfg, simulation)
+    except Exception as e:
+        message = str(e)[:300]
+        print(f"Erreur : {message}")
+        publier_statut({"etat": "erreur", "titre": "Erreur du script de chauffage",
+                        "details": [message, "Le thermostat garde son dernier réglage."],
+                        "prochains": lire_statut().get("prochains", []),
+                        "recents": lire_statut().get("recents", [])}, maintenant, not essai)
+        raise
+    publier_statut(statut, maintenant, not essai)
     return 0
 
 
