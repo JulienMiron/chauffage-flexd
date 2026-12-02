@@ -24,6 +24,7 @@ import csv
 import json
 import os
 import sys
+import time
 import tomllib
 import urllib.error
 import urllib.parse
@@ -45,14 +46,23 @@ JOURNAL = ICI / "journal.csv"
 # --------------------------------------------------------------------------- outils
 
 def requete(url: str, donnees: bytes | None = None, entetes: dict | None = None,
-            methode: str | None = None) -> dict:
-    req = urllib.request.Request(url, data=donnees, headers=entetes or {}, method=methode)
-    try:
-        with urllib.request.urlopen(req, timeout=30) as r:
-            corps = r.read()
-    except urllib.error.HTTPError as e:
-        raise RuntimeError(f"{e.code} sur {url.split('?')[0]} : {e.read().decode(errors='replace')}") from e
-    return json.loads(corps) if corps else {}
+            methode: str | None = None, essais: int = 3) -> dict:
+    """Requête HTTP ; réessaie (après 5 s puis 15 s) quand le serveur a une panne passagère."""
+    for n in range(essais):
+        req = urllib.request.Request(url, data=donnees, headers=entetes or {}, method=methode)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                corps = r.read()
+            return json.loads(corps) if corps else {}
+        except urllib.error.HTTPError as e:
+            message = f"{e.code} sur {url.split('?')[0]} : {e.read().decode(errors='replace')}"
+            if e.code < 500 and e.code != 429:
+                raise RuntimeError(message) from e
+        except (urllib.error.URLError, TimeoutError) as e:
+            message = f"{url.split('?')[0]} injoignable : {e}"
+        if n < essais - 1:
+            time.sleep(5 if n == 0 else 15)
+    raise RuntimeError(message)
 
 
 def lire_config() -> dict:
@@ -358,10 +368,14 @@ def notifier(titre: str, message: str, priorite: int = 3, tags: list | None = No
 def publier_statut(statut: dict, maintenant: datetime, ecrire: bool) -> None:
     """Écrit docs/statut.json si quelque chose a changé et envoie les notifications."""
     ancien = lire_statut()
+    statut.setdefault("echecs", 0)
     cles = ("etat", "titre", "details", "prochains", "recents", "memoire")
     if all(ancien.get(k) == statut.get(k) for k in cles):
-        return
-    statut["depuis"] = maintenant.isoformat(timespec="minutes")
+        if ancien.get("echecs", 0) == statut["echecs"]:
+            return
+        statut["depuis"] = ancien.get("depuis")  # seul le compteur d'échecs change
+    else:
+        statut["depuis"] = maintenant.isoformat(timespec="minutes")
     print(f"Statut : {statut['titre']} — {' '.join(statut['details'])}")
     if not ecrire:
         return
@@ -461,10 +475,20 @@ def main() -> int:
     except Exception as e:
         message = str(e)[:300]
         print(f"Erreur : {message}")
+        ancien = lire_statut()
+        echecs = ancien.get("echecs", 0) + 1
+        if echecs < 2 and not essai and ancien:
+            # Premier échec : souvent une panne passagère (Google, Hydro-Québec). On attend le
+            # prochain passage avant d'afficher une erreur et d'envoyer une notification.
+            ancien["echecs"] = echecs
+            STATUT.write_text(json.dumps(ancien, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+            print("Premier échec : on réessaiera au prochain passage.")
+            return 0
         publier_statut({"etat": "erreur", "titre": "Erreur du script de chauffage",
                         "details": [message, "Le thermostat garde son dernier réglage."],
                         "prochains": lire_statut().get("prochains", []),
-                        "recents": lire_statut().get("recents", [])}, maintenant, not essai)
+                        "recents": lire_statut().get("recents", []),
+                        "memoire": lire_statut().get("memoire", {}), "echecs": echecs}, maintenant, not essai)
         raise
     publier_statut(statut, maintenant, not essai)
     return 0
