@@ -8,8 +8,22 @@ Il te faut :
     l'URI de redirection https://www.google.com).
 """
 import json
+import subprocess
 import urllib.parse
-import urllib.request
+
+
+def curl(url, donnees=None, entete=None):
+    """Passe par curl (certificats du système) : évite les erreurs SSL du Python de python.org sur Mac."""
+    cmd = ["curl", "-sS", url]
+    if donnees is not None:
+        cmd += ["--data-binary", "@-"]
+    if entete:
+        cmd += ["-H", entete]
+    r = subprocess.run(cmd, input=donnees, capture_output=True, text=True, check=True)
+    reponse = json.loads(r.stdout)
+    if "error" in reponse:
+        raise SystemExit(f"Erreur de Google : {reponse}")
+    return reponse
 
 REDIRECTION = "https://www.google.com"
 
@@ -32,21 +46,16 @@ print("\n2. Tu arriveras sur google.com. Copie toute l'adresse de la page (elle 
 retour = input("\nAdresse (ou seulement le code) : ").strip()
 code = urllib.parse.parse_qs(urllib.parse.urlparse(retour).query).get("code", [retour])[0]
 
-req = urllib.request.Request("https://oauth2.googleapis.com/token", method="POST",
-                             data=urllib.parse.urlencode({
-                                 "client_id": client_id,
-                                 "client_secret": secret,
-                                 "code": code,
-                                 "grant_type": "authorization_code",
-                                 "redirect_uri": REDIRECTION,
-                             }).encode())
-with urllib.request.urlopen(req) as r:
-    jetons = json.load(r)
+jetons = curl("https://oauth2.googleapis.com/token", donnees=urllib.parse.urlencode({
+    "client_id": client_id,
+    "client_secret": secret,
+    "code": code,
+    "grant_type": "authorization_code",
+    "redirect_uri": REDIRECTION,
+}))
 
-req = urllib.request.Request(f"https://smartdevicemanagement.googleapis.com/v1/enterprises/{projet}/devices",
-                             headers={"Authorization": f"Bearer {jetons['access_token']}"})
-with urllib.request.urlopen(req) as r:
-    appareils = json.load(r).get("devices", [])
+appareils = curl(f"https://smartdevicemanagement.googleapis.com/v1/enterprises/{projet}/devices",
+                 entete=f"Authorization: Bearer {jetons['access_token']}").get("devices", [])
 
 print("\nAppareils trouvés :")
 for a in appareils:
