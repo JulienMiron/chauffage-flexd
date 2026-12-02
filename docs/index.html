@@ -121,11 +121,13 @@ function liste(id, items, vide, sous) {
 }
 
 async function chargerStatut() {
-  const sources = [`https://raw.githubusercontent.com/${DEPOT}/main/docs/statut.json?t=${Date.now()}`, `statut.json?t=${Date.now()}`];
-  for (const url of sources) {
-    try { const r = await fetch(url, { cache: "no-store" }); if (r.ok) return await r.json(); } catch (e) {}
-  }
-  return null;
+  // Les deux copies ont un cache différent (GitHub Pages, raw.githubusercontent.com) : on garde la plus récente.
+  const t = Date.now();
+  const urls = [`statut.json?t=${t}`, `https://raw.githubusercontent.com/${DEPOT}/main/docs/statut.json?t=${t}`];
+  const res = await Promise.all(urls.map(u => fetch(u, { cache: "no-store" }).then(r => r.ok ? r.json() : null).catch(() => null)));
+  const ok = res.filter(Boolean);
+  if (!ok.length) return null;
+  return ok.reduce((a, b) => (new Date(b.depuis || 0) > new Date(a.depuis || 0) ? b : a));
 }
 
 async function chargerVerification() {
