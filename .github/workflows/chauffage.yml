@@ -46,7 +46,7 @@ jobs:
           PAUSE: ${{ vars.PAUSE }}
           SIMULATION: ${{ inputs.simulation && '1' || '0' }}
           MAINTENANT: ${{ inputs.maintenant }}
-          EVENEMENT_TEST: ${{ inputs.evenement_test }}
+          EVENEMENT_TEST: ${{ inputs.evenement_test || vars.EVENEMENT_TEST }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
 
       - name: Enregistrer le journal et le statut

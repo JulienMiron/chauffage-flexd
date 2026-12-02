@@ -381,7 +381,7 @@ def executer(maintenant: datetime, cfg: dict, simulation: bool) -> tuple[dict, l
     phase = phase_actuelle(maintenant, evts, cfg)
     if phase is None:
         print("Hors préchauffage, pointe et retour : rien à faire.")
-        return calculer_statut(maintenant, evts, None, cfg), []
+        return calculer_statut(maintenant, evts, None, cfg, note=note_essai()), []
     print(f"Phase : {phase.nom} (événement {phase.debut:%d/%m %H:%M}–{phase.fin:%H:%M}, "
           f"temp. ext. prévue {phase.temp_ext}, préchauffage {phase.heures_prechauffage} h)")
 
@@ -392,7 +392,7 @@ def executer(maintenant: datetime, cfg: dict, simulation: bool) -> tuple[dict, l
     if etat["mode"] != "HEAT":
         print("Le Nest n'est pas en mode chauffage : on n'y touche pas.")
         return calculer_statut(maintenant, evts, phase, cfg, note=(
-            "Le Nest n'est pas en mode chauffage : aucune action.")), []
+            "Le Nest n'est pas en mode chauffage : aucune action.")), []  # noqa
 
     acts = actions_voulues(phase, etat, cfg)
     if not acts:
@@ -403,12 +403,18 @@ def executer(maintenant: datetime, cfg: dict, simulation: bool) -> tuple[dict, l
             getattr(nest, action)(valeur)
     if acts and not simulation:
         journaliser(maintenant, phase, acts)
-    return calculer_statut(maintenant, evts, phase, cfg), acts
+    return calculer_statut(maintenant, evts, phase, cfg, note=note_essai()), acts
+
+
+def note_essai() -> str | None:
+    return "Essai : pic fictif (variable EVENEMENT_TEST)." if os.environ.get("EVENEMENT_TEST") else None
 
 
 def main() -> int:
     simulation = os.environ.get("SIMULATION", "").strip() in {"1", "oui", "true"}
-    essai = simulation or bool(os.environ.get("MAINTENANT") or os.environ.get("EVENEMENT_TEST"))
+    # Un événement fictif (EVENEMENT_TEST) agit pour vrai : seuls la simulation et une heure simulée
+    # empêchent d'écrire le statut et d'envoyer les notifications.
+    essai = simulation or bool(os.environ.get("MAINTENANT"))
     maintenant = (datetime.fromisoformat(os.environ["MAINTENANT"]) if os.environ.get("MAINTENANT")
                   else datetime.now(TZ))
     if os.environ.get("PAUSE", "").strip() in {"1", "oui", "true"}:
