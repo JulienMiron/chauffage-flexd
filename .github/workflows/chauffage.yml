@@ -49,6 +49,12 @@ jobs:
           EVENEMENT_TEST: ${{ inputs.evenement_test || vars.EVENEMENT_TEST }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
 
+      - name: Signal au chien de garde (healthchecks.io)
+        if: always()
+        env:
+          HC_PING_URL: ${{ secrets.HC_PING_URL }}
+        run: '[ -z "$HC_PING_URL" ] || curl -fsS -m 10 --retry 3 "$HC_PING_URL" > /dev/null || true'
+
       - name: Enregistrer le journal et le statut
         if: always()
         run: |
