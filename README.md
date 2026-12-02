@@ -1,7 +1,7 @@
 # Chauffage Flex D
 
 Ajuste automatiquement le thermostat Nest autour des événements de pointe Flex D d'Hydro-Québec.
-Le script roule sur GitHub Actions, aux 10 minutes, de décembre à mars.
+Le script roule sur GitHub Actions, aux 5 minutes, de décembre à mars.
 
 Le dépôt est public (minutes GitHub Actions gratuites). Les accès Google sont dans les secrets, chiffrés. Ni les journaux d'exécution ni `journal.csv` ne contiennent de données de la maison : seulement les événements (publics), la météo prévue et les actions envoyées.
 
