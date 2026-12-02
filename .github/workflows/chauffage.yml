@@ -2,13 +2,10 @@ name: Chauffage Flex D
 
 on:
   schedule:
-    # Heures en UTC. Couvre le préchauffage (jusqu'à 3 h avant), les plages 6–10 h et 16–20 h
-    # et l'heure de retour, en heure normale (UTC−5) comme en heure avancée (UTC−4).
-    # Aux 20 minutes, de décembre à mars : ≈ 54 exécutions par jour (≈ 1 700 min par mois).
-    - cron: "*/20 7-15 * 12,1,2,3 *"
-    - cron: "*/20 17-23 * 12,1,2,3 *"
-    - cron: "*/20 0-1 * 12,1,2,3 *"
-    - cron: "*/20 0-1 1 4 *"
+    # Heures en UTC. Aux 10 minutes, jour et nuit, de décembre à mars
+    # (dépôt public : minutes gratuites et illimitées), plus le soir du 31 mars (retour).
+    - cron: "*/10 * * 12,1,2,3 *"
+    - cron: "*/10 0-1 1 4 *"
   workflow_dispatch:
     inputs:
       simulation:

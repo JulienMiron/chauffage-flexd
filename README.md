@@ -1,7 +1,9 @@
 # Chauffage Flex D
 
 Ajuste automatiquement le thermostat Nest autour des événements de pointe Flex D d'Hydro-Québec.
-Le script roule sur GitHub Actions (aux 20 minutes, de décembre à mars, autour des plages de pointe).
+Le script roule sur GitHub Actions, aux 10 minutes, de décembre à mars.
+
+Le dépôt est public (minutes GitHub Actions gratuites). Les accès Google sont dans les secrets, chiffrés. Ni les journaux d'exécution ni `journal.csv` ne contiennent de données de la maison : seulement les événements (publics), la météo prévue et les actions envoyées.
 
 | Phase | Quand | Ce que fait le script |
 |---|---|---|
@@ -13,7 +15,7 @@ Le script roule sur GitHub Actions (aux 20 minutes, de décembre à mars, autour
 - Événements : [données ouvertes d'Hydro-Québec](https://www.hydroquebec.com/documents-donnees/donnees-ouvertes/evenements-pointe), offre `TPC-DPC`.
 - Prévision météo : Open-Meteo (Sainte-Foy).
 - Réglages : `config.toml` (consigne, hausse, durées de préchauffage, Eco ou consigne fixe pendant la pointe).
-- Chaque action est notée dans `journal.csv`.
+- Chaque action réelle est notée dans `journal.csv` (pas les simulations).
 - Le script ne contrôle que le Nest (la chaudière). La thermopompe a son propre thermostat.
 
 ## Mise en place (une seule fois)
@@ -37,3 +39,5 @@ Pour voir ce qui se passerait à une heure précise, indiquer par exemple `2026-
 
 Settings → Secrets and variables → Actions → onglet **Variables** → créer `PAUSE` = `1`.
 Supprimer la variable (ou mettre `0`) pour reprendre.
+
+Note : dans un dépôt public, GitHub désactive les tâches planifiées après 60 jours sans activité. Si ça arrive, les réactiver dans l'onglet Actions.

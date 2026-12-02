@@ -215,19 +215,20 @@ def actions_voulues(phase: Phase, etat: dict, cfg: dict) -> list[tuple[str, obje
     return acts
 
 
-def journaliser(maintenant: datetime, phase: Phase, etat: dict, acts, simulation: bool) -> None:
+def journaliser(maintenant: datetime, phase: Phase, acts) -> None:
+    """Journal public : seulement l'heure, l'événement (public), la météo et les actions.
+    Aucune donnée de la maison (température intérieure, consigne, état du Nest)."""
     nouveau = not JOURNAL.exists()
     with open(JOURNAL, "a", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         if nouveau:
-            w.writerow(["moment", "phase", "debut_evenement", "fin_evenement", "temp_ext_prevue",
-                        "temp_interieure", "consigne_avant", "eco_avant", "actions", "simulation"])
+            w.writerow(["moment", "phase", "debut_evenement", "fin_evenement",
+                        "temp_ext_prevue", "actions"])
         w.writerow([
             maintenant.isoformat(timespec="minutes"), phase.nom,
             phase.debut.isoformat(timespec="minutes"), phase.fin.isoformat(timespec="minutes"),
             "" if phase.temp_ext is None else phase.temp_ext,
-            etat["interieur"], etat["consigne"], etat["eco"],
-            "; ".join(f"{a}={v}" for a, v in acts), int(simulation),
+            "; ".join(f"{a}={v}" for a, v in acts),
         ])
 
 
@@ -257,10 +258,9 @@ def main() -> int:
     nest = Nest(os.environ["NEST_PROJET"], os.environ["NEST_CLIENT_ID"],
                 os.environ["NEST_CLIENT_SECRET"], os.environ["NEST_REFRESH_TOKEN"],
                 os.environ.get("NEST_APPAREIL") or None)
-    etat = nest.etat()
-    print(f"Nest : {etat}")
+    etat = nest.etat()  # jamais affiché : les journaux d'exécution sont publics
     if etat["mode"] != "HEAT":
-        print(f"Le Nest est en mode {etat['mode']} (pas HEAT) : on n'y touche pas.")
+        print("Le Nest n'est pas en mode chauffage : on n'y touche pas.")
         return 0
 
     acts = actions_voulues(phase, etat, cfg)
@@ -268,10 +268,11 @@ def main() -> int:
         print("Le Nest est déjà dans l'état voulu.")
         return 0
     for action, valeur in acts:
-        print(f"{'[simulation] ' if simulation else ''}{action} → {valeur}")
+        print(f"{'[simulation] ' if simulation else ''}{action} → {valeur}")  # valeurs de config.toml
         if not simulation:
             getattr(nest, action)(valeur)
-    journaliser(maintenant, phase, etat, acts, simulation)
+    if not simulation:
+        journaliser(maintenant, phase, acts)
     return 0
 
 
