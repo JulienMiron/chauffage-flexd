@@ -1,5 +1,5 @@
 name: Chauffage Flex D
-
+  # planification réenregistrée par Julien
 on:
   schedule:
     # Heures en UTC. Aux 5 minutes (minimum permis par GitHub), jour et nuit, de décembre à mars
