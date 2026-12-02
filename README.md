@@ -1,0 +1,39 @@
+# Chauffage Flex D
+
+Ajuste automatiquement le thermostat Nest autour des événements de pointe Flex D d'Hydro-Québec.
+Le script roule sur GitHub Actions (aux 20 minutes, de décembre à mars, autour des plages de pointe).
+
+| Phase | Quand | Ce que fait le script |
+|---|---|---|
+| Préchauffage | 1,5 à 3 h avant l'événement, selon la température extérieure prévue | consigne normale + 1 °C |
+| Pointe | pendant l'événement | mode Eco (la température Eco réglée dans Google Home sert de plancher) |
+| Retour | dans l'heure qui suit | sortie d'Eco, consigne normale (20 °C) |
+| Ailleurs | — | rien : tes réglages manuels sont respectés |
+
+- Événements : [données ouvertes d'Hydro-Québec](https://www.hydroquebec.com/documents-donnees/donnees-ouvertes/evenements-pointe), offre `TPC-DPC`.
+- Prévision météo : Open-Meteo (Sainte-Foy).
+- Réglages : `config.toml` (consigne, hausse, durées de préchauffage, Eco ou consigne fixe pendant la pointe).
+- Chaque action est notée dans `journal.csv`.
+- Le script ne contrôle que le Nest (la chaudière). La thermopompe a son propre thermostat.
+
+## Mise en place (une seule fois)
+
+1. **Google Cloud** ([console.cloud.google.com](https://console.cloud.google.com)) : créer un projet et activer l'API **Smart Device Management**.
+2. **Écran de consentement OAuth** : type « Externe », t'ajouter comme utilisateur test, puis **publier l'application (« En production »)**. En mode « Test », le jeton expire après 7 jours. Comme l'appli n'est pas vérifiée, Google affichera un avertissement à l'autorisation : c'est normal, c'est ta propre appli.
+3. **Identifiants** : créer un « ID client OAuth », type « Application Web », avec l'URI de redirection autorisée `https://www.google.com`. Noter l'ID client et le secret.
+4. **Device Access** ([console.nest.google.com/device-access](https://console.nest.google.com/device-access)) : créer un projet avec cet ID client OAuth. Noter l'identifiant du projet (un UUID).
+5. Sur ton ordinateur : `python3 obtenir_jeton.py`, et suivre les instructions. Le script affiche le jeton d'actualisation et vérifie qu'il voit le thermostat.
+6. **Secrets GitHub** (Settings → Secrets and variables → Actions → New repository secret) :
+   `NEST_PROJET`, `NEST_CLIENT_ID`, `NEST_CLIENT_SECRET`, `NEST_REFRESH_TOKEN`
+   (et `NEST_APPAREIL` seulement si tu as plus d'un thermostat).
+
+## Tester
+
+Onglet **Actions** → « Chauffage Flex D » → **Run workflow**, avec « Simulation » coché.
+Pour voir ce qui se passerait à une heure précise, indiquer par exemple `2026-12-15T05:00-05:00` dans « Heure à simuler »
+(il faut alors qu'un événement soit annoncé ce jour-là).
+
+## Suspendre
+
+Settings → Secrets and variables → Actions → onglet **Variables** → créer `PAUSE` = `1`.
+Supprimer la variable (ou mettre `0`) pour reprendre.

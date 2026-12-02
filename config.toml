@@ -1,0 +1,35 @@
+# Réglages du chauffage pendant les événements de pointe Flex D.
+# Modifie ce fichier directement sur GitHub : le prochain passage en tiendra compte.
+
+# Offre Hydro-Québec à suivre (Flex D résidentiel).
+offre = "TPC-DPC"
+
+# Consigne habituelle du Nest (°C), remise après chaque événement.
+consigne_normale = 20.0
+
+[prechauffage]
+# Hausse de la consigne avant l'événement (°C).
+hausse = 1.0
+# Durée du préchauffage (heures) selon la température extérieure prévue au début de l'événement.
+heures_doux = 1.5         # ≥ -5 °C
+heures_froid = 2.0        # de -15 à -5 °C
+heures_tres_froid = 3.0   # < -15 °C
+heures_par_defaut = 2.0   # si la prévision n'est pas disponible
+
+[pointe]
+# Pendant l'événement : "eco" met le Nest en mode Eco (la température Eco réglée dans
+# Google Home sert alors de plancher), ou un nombre pour une consigne fixe (ex. 18.5).
+pendant = "eco"
+# Par très grand froid, on peut garder une consigne plutôt que l'Eco.
+# Laisser vide (commenté) pour toujours utiliser « pendant ».
+# seuil_grand_froid = -25.0
+# consigne_grand_froid = 19.0
+
+[retour]
+# Pendant combien de minutes après la fin de l'événement on remet la consigne normale.
+minutes = 60
+
+[meteo]
+# Sainte-Foy (prévision Open-Meteo, sans clé).
+latitude = 46.776
+longitude = -71.300
