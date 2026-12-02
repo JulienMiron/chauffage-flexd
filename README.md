@@ -7,9 +7,9 @@ Le dépôt est public (minutes GitHub Actions gratuites). Les accès Google sont
 
 | Phase | Quand | Ce que fait le script |
 |---|---|---|
-| Préchauffage | 1,5 à 3 h avant l'événement, selon la température extérieure prévue | consigne normale + 1 °C |
+| Préchauffage | 1,5 à 3 h avant l'événement, selon la température extérieure prévue | ta consigne du moment + 1 °C |
 | Pointe | pendant l'événement | mode Eco (la température Eco réglée dans Google Home sert de plancher) |
-| Retour | dans l'heure qui suit | sortie d'Eco, consigne normale (20 °C) |
+| Retour | dans l'heure qui suit | sortie d'Eco, retour à la consigne que tu avais avant l'événement |
 | Ailleurs | — | rien : tes réglages manuels sont respectés |
 
 - Événements : [données ouvertes d'Hydro-Québec](https://www.hydroquebec.com/documents-donnees/donnees-ouvertes/evenements-pointe), offre `TPC-DPC`.

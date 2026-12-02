@@ -175,9 +175,10 @@ def phase_actuelle(maintenant: datetime, evts, cfg: dict, temp_fn=temperature_pr
     return None
 
 
-def actions_voulues(phase: Phase, etat: dict, cfg: dict) -> list[tuple[str, object]]:
-    """Liste des commandes à envoyer, ex. [("eco", True), ("consigne", 21.0)]."""
-    normale = cfg["consigne_normale"]
+def actions_voulues(phase: Phase, etat: dict, cfg: dict, base: float | None = None) -> list[tuple[str, object]]:
+    """Liste des commandes à envoyer, ex. [("eco", True), ("consigne", 21.0)].
+    base : consigne que tu avais avant l'événement (sinon consigne_normale de config.toml)."""
+    normale = cfg["consigne_normale"] if base is None else base
     acts: list[tuple[str, object]] = []
 
     if phase.nom == "prechauffage":
@@ -273,8 +274,22 @@ def pendant_texte(cfg: dict, temp_ext: float | None) -> str:
     return "mode Eco" if pendant == "eco" else f"consigne à {deg(float(pendant))}"
 
 
-def calculer_statut(maintenant, evts, phase, cfg, temp_fn=temperature_prevue, note=None) -> dict:
-    normale = cfg["consigne_normale"]
+def texte_nest(nest_etat: dict | None, defaut: float) -> str:
+    """Ce que fait le Nest hors des pointes."""
+    if nest_etat is None:
+        return f"Consigne maintenue à {deg(defaut)}."
+    if nest_etat["mode"] != "HEAT":
+        return "Le chauffage du Nest est désactivé."
+    if nest_etat["eco"] or nest_etat["consigne"] is None:
+        return "Le Nest est en mode Eco."
+    return f"Consigne maintenue à {deg(nest_etat['consigne'])}."
+
+
+def calculer_statut(maintenant, evts, phase, cfg, temp_fn=temperature_prevue, note=None,
+                    nest_etat: dict | None = None, base: float | None = None) -> dict:
+    actuelle = (nest_etat["consigne"] if nest_etat and not nest_etat["eco"] and nest_etat["consigne"] is not None
+                else cfg["consigne_normale"])
+    normale = base if base is not None else actuelle
     cible = normale + cfg["prechauffage"]["hausse"]
     prochains = []
     for debut, fin in evts:
@@ -310,10 +325,10 @@ def calculer_statut(maintenant, evts, phase, cfg, temp_fn=temperature_prevue, no
         etat = "annonce"
         titre = f"Pic prévu {jour(d0, maintenant)} de {h(d0)} à {h(datetime.fromisoformat(p0['fin']))}"
         details = [f"{p0['prechauffage']}, puis {pendant_texte(cfg, p0['temp_ext'])} pendant le pic.",
-                   f"D'ici là, consigne maintenue à {deg(normale)}."]
+                   "D'ici là : " + texte_nest(nest_etat, normale)[0].lower() + texte_nest(nest_etat, normale)[1:]]
     else:
         etat, titre = "aucun", "Aucun pic prévu"
-        details = [f"Consigne maintenue à {deg(normale)}."]
+        details = [texte_nest(nest_etat, normale)]
     if note:
         details.append(note)
     return {"etat": etat, "titre": titre, "details": details,
@@ -343,7 +358,7 @@ def notifier(titre: str, message: str, priorite: int = 3, tags: list | None = No
 def publier_statut(statut: dict, maintenant: datetime, ecrire: bool) -> None:
     """Écrit docs/statut.json si quelque chose a changé et envoie les notifications."""
     ancien = lire_statut()
-    cles = ("etat", "titre", "details", "prochains", "recents")
+    cles = ("etat", "titre", "details", "prochains", "recents", "memoire")
     if all(ancien.get(k) == statut.get(k) for k in cles):
         return
     statut["depuis"] = maintenant.isoformat(timespec="minutes")
@@ -379,31 +394,48 @@ def executer(maintenant: datetime, cfg: dict, simulation: bool) -> tuple[dict, l
           + (", ".join(f"{d:%d/%m %H:%M}–{f:%H:%M}" for d, f in a_venir) or "aucun"))
 
     phase = phase_actuelle(maintenant, evts, cfg)
-    if phase is None:
-        print("Hors préchauffage, pointe et retour : rien à faire.")
-        return calculer_statut(maintenant, evts, None, cfg, note=note_essai()), []
-    print(f"Phase : {phase.nom} (événement {phase.debut:%d/%m %H:%M}–{phase.fin:%H:%M}, "
-          f"temp. ext. prévue {phase.temp_ext}, préchauffage {phase.heures_prechauffage} h)")
-
     nest = Nest(os.environ["NEST_PROJET"], os.environ["NEST_CLIENT_ID"],
                 os.environ["NEST_CLIENT_SECRET"], os.environ["NEST_REFRESH_TOKEN"],
                 os.environ.get("NEST_APPAREIL") or None)
-    etat = nest.etat()  # jamais affiché : les journaux d'exécution sont publics
+    etat = nest.etat()  # jamais affiché dans les journaux : ils sont publics
+
+    # Consigne de base = celle que tu avais juste avant l'événement, gardée dans docs/statut.json.
+    memoire, base = {}, None
+    if phase is not None:
+        cle = phase.debut.isoformat()
+        ancienne = lire_statut().get("memoire") or {}
+        if ancienne.get("evenement") == cle:
+            base = ancienne.get("consigne_base")
+        elif phase.nom in ("prechauffage", "pointe") and not etat["eco"] and etat["consigne"] is not None:
+            base = round(etat["consigne"], 1)
+        if base is None:
+            base = cfg["consigne_normale"]
+        memoire = {"evenement": cle, "consigne_base": base}
+
+    def statut(note=None):
+        st = calculer_statut(maintenant, evts, phase, cfg, note=note or note_essai(), nest_etat=etat, base=base)
+        st["memoire"] = memoire
+        return st
+
+    if phase is None:
+        print("Hors préchauffage, pointe et retour : rien à faire.")
+        return statut(), []
+    print(f"Phase : {phase.nom} (événement {phase.debut:%d/%m %H:%M}–{phase.fin:%H:%M}, "
+          f"temp. ext. prévue {phase.temp_ext}, préchauffage {phase.heures_prechauffage} h)")
     if etat["mode"] != "HEAT":
         print("Le Nest n'est pas en mode chauffage : on n'y touche pas.")
-        return calculer_statut(maintenant, evts, phase, cfg, note=(
-            "Le Nest n'est pas en mode chauffage : aucune action.")), []  # noqa
+        return statut("Le Nest n'est pas en mode chauffage : aucune action."), []
 
-    acts = actions_voulues(phase, etat, cfg)
+    acts = actions_voulues(phase, etat, cfg, base)
     if not acts:
         print("Le Nest est déjà dans l'état voulu.")
     for action, valeur in acts:
-        print(f"{'[simulation] ' if simulation else ''}{action} → {valeur}")  # valeurs de config.toml
+        print(f"{'[simulation] ' if simulation else ''}{action} → {valeur}")
         if not simulation:
             getattr(nest, action)(valeur)
     if acts and not simulation:
         journaliser(maintenant, phase, acts)
-    return calculer_statut(maintenant, evts, phase, cfg, note=note_essai()), acts
+    return statut(), acts
 
 
 def note_essai() -> str | None:
