@@ -15,6 +15,7 @@ Variables d'environnement :
   SIMULATION=1    affiche les décisions sans rien envoyer au Nest
   PAUSE=1         ne fait rien (variable de dépôt, pour suspendre l'automatisation)
   MAINTENANT      heure à simuler, ISO 8601 (tests seulement)
+  EVENEMENT_TEST  événement fictif « début/fin » en ISO 8601 (tests seulement)
 """
 from __future__ import annotations
 
@@ -244,6 +245,9 @@ def main() -> int:
                   else datetime.now(TZ))
 
     evts = evenements(cfg["offre"])
+    if os.environ.get("EVENEMENT_TEST"):  # essai : « début/fin » en ISO 8601
+        debut, fin = os.environ["EVENEMENT_TEST"].split("/")
+        evts = sorted(evts + [(datetime.fromisoformat(debut), datetime.fromisoformat(fin))])
     a_venir = [e for e in evts if e[1] > maintenant - timedelta(hours=2)]
     print(f"{maintenant:%Y-%m-%d %H:%M} — événements {cfg['offre']} à venir : "
           + (", ".join(f"{d:%d/%m %H:%M}–{f:%H:%M}" for d, f in a_venir) or "aucun"))

@@ -16,6 +16,10 @@ on:
         description: "Heure à simuler, ex. 2026-12-15T05:00-05:00 (vide = maintenant)"
         type: string
         default: ""
+      evenement_test:
+        description: "Événement fictif début/fin, ex. 2026-12-15T06:00-05:00/2026-12-15T10:00-05:00 (vide = aucun)"
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -42,6 +46,7 @@ jobs:
           PAUSE: ${{ vars.PAUSE }}
           SIMULATION: ${{ inputs.simulation && '1' || '0' }}
           MAINTENANT: ${{ inputs.maintenant }}
+          EVENEMENT_TEST: ${{ inputs.evenement_test }}
 
       - name: Enregistrer le journal
         run: |
