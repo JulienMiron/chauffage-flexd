@@ -1,11 +1,11 @@
 {
- "etat": "aucun",
- "titre": "Aucun pic prévu",
+ "etat": "erreur",
+ "titre": "Erreur du script de chauffage",
  "details": [
-  "Consigne maintenue à 20 °C."
+  "500 sur https://oauth2.googleapis.com/token : {\n  \"error\": \"internal_failure\"\n}",
+  "Le thermostat garde son dernier réglage."
  ],
  "prochains": [],
  "recents": [],
- "memoire": {},
- "depuis": "2026-12-02T13:55-05:00"
+ "depuis": "2026-12-02T15:00-05:00"
 }
