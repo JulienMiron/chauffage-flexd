@@ -1,10 +1,20 @@
 {
- "etat": "aucun",
- "titre": "Aucun pic prévu",
+ "etat": "annonce",
+ "titre": "Pic prévu aujourd'hui de 13 h 30 à 14 h 30",
  "details": [
-  "Consigne maintenue à 20 °C."
+  "Préchauffage à 21 °C dès 12 h (−2 °C prévu), puis mode Eco pendant le pic.",
+  "D'ici là, consigne maintenue à 20 °C.",
+  "Essai : pic fictif (variable EVENEMENT_TEST)."
  ],
- "prochains": [],
+ "prochains": [
+  {
+   "debut": "2026-12-02T13:30:00-05:00",
+   "fin": "2026-12-02T14:30:00-05:00",
+   "texte": "Aujourd'hui, de 13 h 30 à 14 h 30",
+   "prechauffage": "Préchauffage à 21 °C dès 12 h (−2 °C prévu)",
+   "temp_ext": -2
+  }
+ ],
  "recents": [],
- "depuis": "2026-12-02T11:27-05:00"
+ "depuis": "2026-12-02T11:36-05:00"
 }
