@@ -50,3 +50,5 @@ Note : dans un dépôt public, GitHub désactive les tâches planifiées après 
   Envoyées quand un pic est annoncé, au début du préchauffage, du pic et du retour, et en cas d'erreur.
 - **Chien de garde** : à chaque passage, le workflow fait signe à healthchecks.io (secret `HC_PING_URL`).
   Si plus rien ne roule pendant une heure (Pi débranché, Internet coupé, jeton GitHub expiré), healthchecks.io envoie une alerte sur ntfy.
+- **App privée** : https://julienmiron.ca/chauffage-flexd/app/ — consigne, mode Eco, température intérieure, statut Flex D et historique des notifications.
+  Les accès Google sont entrés une fois (transfert par code QR) et restent seulement dans l'appareil ; sans eux, l'app n'affiche rien.

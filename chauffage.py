@@ -286,13 +286,12 @@ def pendant_texte(cfg: dict, temp_ext: float | None) -> str:
 
 def texte_nest(nest_etat: dict | None, defaut: float) -> str:
     """Ce que fait le Nest hors des pointes."""
-    if nest_etat is None:
-        return f"Consigne maintenue à {deg(defaut)}."
-    if nest_etat["mode"] != "HEAT":
+    # Page publique : on ne donne pas la consigne en degrés (l'app privée l'affiche).
+    if nest_etat is not None and nest_etat["mode"] != "HEAT":
         return "Le chauffage du Nest est désactivé."
-    if nest_etat["eco"] or nest_etat["consigne"] is None:
+    if nest_etat is not None and (nest_etat["eco"] or nest_etat["consigne"] is None):
         return "Le Nest est en mode Eco."
-    return f"Consigne maintenue à {deg(nest_etat['consigne'])}."
+    return "Consigne habituelle maintenue."
 
 
 def calculer_statut(maintenant, evts, phase, cfg, temp_fn=temperature_prevue, note=None,
@@ -310,7 +309,7 @@ def calculer_statut(maintenant, evts, phase, cfg, temp_fn=temperature_prevue, no
             prochains.append({
                 "debut": debut.isoformat(), "fin": fin.isoformat(),
                 "texte": f"{jour(debut, maintenant).capitalize()}, de {h(debut)} à {h(fin)}",
-                "prechauffage": f"Préchauffage à {deg(cible)} dès {h(debut - timedelta(hours=hp))}"
+                "prechauffage": f"Préchauffage (+{deg(cfg['prechauffage']['hausse'])}) dès {h(debut - timedelta(hours=hp))}"
                                 + (f" ({deg(t)} prévu)" if t is not None else ""),
                 "temp_ext": t,
             })
@@ -321,14 +320,14 @@ def calculer_statut(maintenant, evts, phase, cfg, temp_fn=temperature_prevue, no
     if phase is not None and phase.nom == "pointe":
         etat, titre = "pointe", f"Pic en cours jusqu'à {h(phase.fin)}"
         details = [f"Chauffage réduit ({pendant_texte(cfg, phase.temp_ext)}).",
-                   f"Retour à {deg(normale)} à {h(phase.fin)}."]
+                   f"Retour à la consigne habituelle à {h(phase.fin)}."]
     elif phase is not None and phase.nom == "prechauffage":
         etat, titre = "prechauffage", f"Préchauffage avant le pic de {h(phase.debut)}"
-        details = [f"Consigne à {deg(cible)} jusqu'à {h(phase.debut)}.",
+        details = [f"Consigne montée de {deg(cfg['prechauffage']['hausse'])} jusqu'à {h(phase.debut)}.",
                    f"Puis {pendant_texte(cfg, phase.temp_ext)} de {h(phase.debut)} à {h(phase.fin)}."]
     elif phase is not None and phase.nom == "retour":
         etat, titre = "retour", f"Pic terminé à {h(phase.fin)}"
-        details = [f"Retour à {deg(normale)}."]
+        details = ["Retour à la consigne habituelle."]
     elif prochains:
         p0 = prochains[0]
         d0 = datetime.fromisoformat(p0["debut"])
@@ -444,7 +443,7 @@ def executer(maintenant: datetime, cfg: dict, simulation: bool) -> tuple[dict, l
     if not acts:
         print("Le Nest est déjà dans l'état voulu.")
     for action, valeur in acts:
-        print(f"{'[simulation] ' if simulation else ''}{action} → {valeur}")
+        print(f"{'[simulation] ' if simulation else ''}{action}")  # valeur non affichée : journaux publics
         if not simulation:
             getattr(nest, action)(valeur)
     if acts and not simulation:

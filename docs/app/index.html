@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Chauffage</title>
+<meta name="theme-color" content="#f4f1ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#16181b" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="app.webmanifest">
+<link rel="icon" href="../icone-192.png">
+<link rel="apple-touch-icon" href="../icone-180.png">
+<style>
+  :root { --fond:#f4f1ec; --carte:#fff; --texte:#1d1f22; --doux:#6b6f76; --trait:#e4dfd6;
+          --chaud:#d4622a; --chaud-fond:#fbe7dc; --vert:#3f8f5b; --vert-fond:#e7f2ea;
+          --ambre:#b7791f; --ambre-fond:#f8eedc; --rouge:#c2364a; --rouge-fond:#f9e1e4; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fond:#16181b; --carte:#202328; --texte:#eceae6; --doux:#9a9ea5; --trait:#30343a;
+            --chaud-fond:#3d2619; --vert-fond:#1f3326; --ambre-fond:#3a2f1a; --rouge-fond:#3d1e24; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--fond); color:var(--texte);
+         font:16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+         padding:max(18px, env(safe-area-inset-top)) 16px max(28px, env(safe-area-inset-bottom)); }
+  main { max-width:520px; margin:0 auto; }
+  header { display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; }
+  header h1 { font-size:15px; font-weight:600; color:var(--doux); margin:0; text-transform:uppercase; letter-spacing:.03em; }
+  button { font:inherit; color:inherit; cursor:pointer; border:0; background:none; }
+  .icone { font-size:20px; padding:6px 8px; border-radius:10px; color:var(--doux); }
+  .carte { background:var(--carte); border:1px solid var(--trait); border-radius:22px; padding:20px; }
+  .doux { color:var(--doux); font-size:14px; }
+  h2 { font-size:13px; font-weight:600; color:var(--doux); text-transform:uppercase; letter-spacing:.04em; margin:26px 0 8px 4px; }
+
+  /* Thermostat */
+  .thermo { text-align:center; padding:24px 20px; }
+  .interieur { font-size:64px; font-weight:300; line-height:1; letter-spacing:-.03em; }
+  .interieur small { font-size:22px; }
+  .hvac { display:inline-flex; align-items:center; gap:6px; margin-top:10px; font-size:13px; font-weight:600;
+          padding:4px 10px; border-radius:999px; background:var(--trait); color:var(--doux); }
+  .hvac.chauffe { background:var(--chaud-fond); color:var(--chaud); }
+  .consigne { display:flex; align-items:center; justify-content:center; gap:22px; margin:22px 0 6px; }
+  .consigne .valeur { min-width:120px; }
+  .consigne .valeur b { display:block; font-size:34px; font-weight:600; }
+  .rond { width:58px; height:58px; border-radius:50%; font-size:30px; line-height:1;
+          background:var(--chaud-fond); color:var(--chaud); }
+  .rond:disabled { opacity:.35; }
+  .bascule { margin-top:16px; padding:10px 18px; border-radius:999px; border:1px solid var(--trait); font-weight:600; }
+  .bascule.actif { background:var(--vert-fond); color:var(--vert); border-color:transparent; }
+  #envoi { min-height:20px; margin-top:8px; }
+
+  /* Statut Flex D */
+  .statut { border-radius:22px; padding:18px 20px; background:var(--vert-fond); }
+  .statut[data-etat="annonce"] { background:var(--ambre-fond); } .statut[data-etat="annonce"] .pastille { color:var(--ambre); }
+  .statut[data-etat="prechauffage"] { background:var(--chaud-fond); } .statut[data-etat="prechauffage"] .pastille { color:var(--chaud); }
+  .statut[data-etat="pointe"], .statut[data-etat="erreur"] { background:var(--rouge-fond); }
+  .statut[data-etat="pointe"] .pastille, .statut[data-etat="erreur"] .pastille { color:var(--rouge); }
+  .pastille { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:var(--vert); }
+  #sTitre { font-size:20px; font-weight:700; margin:6px 0; line-height:1.25; }
+  #sDetails p { margin:3px 0; font-size:15px; }
+
+  ul { list-style:none; margin:0; padding:0; background:var(--carte); border:1px solid var(--trait); border-radius:16px; }
+  li { padding:12px 16px; border-top:1px solid var(--trait); }
+  li:first-child { border-top:0; }
+  li .titre { font-weight:600; font-size:15px; }
+  li .sous { font-size:14px; color:var(--doux); }
+  li .quand { font-size:12px; color:var(--doux); }
+
+  /* Configuration */
+  label { display:block; font-size:13px; font-weight:600; color:var(--doux); margin:14px 0 4px; }
+  input { width:100%; font:inherit; padding:10px 12px; border-radius:10px; border:1px solid var(--trait);
+          background:var(--fond); color:var(--texte); }
+  .bouton { display:block; width:100%; margin-top:16px; padding:12px; border-radius:12px; font-weight:600;
+            background:var(--chaud); color:#fff; }
+  .bouton.second { background:none; color:var(--texte); border:1px solid var(--trait); }
+  .bouton.danger { background:none; color:var(--rouge); border:1px solid var(--trait); }
+  #qrBox { display:flex; justify-content:center; margin-top:16px; }
+  #qrBox canvas, #qrBox img { background:#fff; padding:12px; border-radius:12px; max-width:100%; }
+  .erreur { color:var(--rouge); font-size:14px; margin-top:10px; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Chauffage</h1>
+    <div>
+      <button class="icone" id="btnActualiser" aria-label="Actualiser">↻</button>
+      <button class="icone" id="btnReglages" aria-label="Réglages">⚙︎</button>
+    </div>
+  </header>
+
+  <!-- Écran principal -->
+  <div id="ecranPrincipal" hidden>
+    <div class="carte thermo">
+      <div class="interieur"><span id="tInt">–</span><small>°C</small></div>
+      <div class="doux">à l'entrée<span id="humid"></span></div>
+      <div class="hvac" id="hvac">…</div>
+      <div class="consigne">
+        <button class="rond" id="moins" aria-label="Baisser">−</button>
+        <div class="valeur"><b id="cons">–</b><span class="doux" id="consLabel">consigne</span></div>
+        <button class="rond" id="plus" aria-label="Monter">+</button>
+      </div>
+      <button class="bascule" id="eco">Mode Eco</button>
+      <div class="doux" id="envoi"></div>
+    </div>
+
+    <h2>Flex D</h2>
+    <div class="statut" id="statut" data-etat="aucun">
+      <div class="pastille" id="sPastille">…</div>
+      <div id="sTitre">…</div>
+      <div id="sDetails"></div>
+      <div class="doux" id="sVerif"></div>
+    </div>
+
+    <h2>Prochains pics</h2>
+    <ul id="prochains"><li class="doux">…</li></ul>
+
+    <h2>Notifications</h2>
+    <ul id="notifs"><li class="doux">…</li></ul>
+  </div>
+
+  <!-- Configuration -->
+  <div id="ecranConfig" hidden>
+    <div class="carte">
+      <b>Accès à ton thermostat</b>
+      <p class="doux">Ces informations restent seulement dans cet appareil (rien n'est envoyé ailleurs que chez Google et ntfy).
+        Remplis-les sur ton ordinateur, puis touche « Code QR » et scanne-le avec ton cellulaire.</p>
+      <label for="fProjet">ID du projet Device Access</label><input id="fProjet" autocomplete="off">
+      <label for="fClient">ID client OAuth</label><input id="fClient" autocomplete="off">
+      <label for="fSecret">Secret client OAuth</label><input id="fSecret" type="password" autocomplete="off">
+      <label for="fJeton">Jeton d'actualisation (NEST_REFRESH_TOKEN)</label><input id="fJeton" type="password" autocomplete="off">
+      <label for="fNtfy">Sujet ntfy</label><input id="fNtfy" autocomplete="off">
+      <div class="erreur" id="cfgErreur"></div>
+      <button class="bouton" id="enregistrer">Enregistrer sur cet appareil</button>
+      <button class="bouton second" id="btnQr">Code QR pour le cellulaire</button>
+      <div id="qrBox"></div>
+      <p class="doux" id="qrAide" hidden>Scanne ce code avec l'appareil photo du cellulaire, ouvre le lien, puis ajoute la page à l'écran d'accueil.
+        Ferme ensuite cette fenêtre : le code contient tes accès.</p>
+      <button class="bouton danger" id="effacer">Effacer les accès de cet appareil</button>
+      <button class="bouton second" id="retour">Retour</button>
+    </div>
+  </div>
+</main>
+
+<script>
+"use strict";
+const DEPOT = "JulienMiron/chauffage-flexd";
+const SDM = "https://smartdevicemanagement.googleapis.com/v1";
+const CLE_CFG = "chauffage.config", CLE_NOTIFS = "chauffage.notifs";
+const $ = id => document.getElementById(id);
+
+// ---------------------------------------------------------------- configuration
+function b64enc(s) { return btoa(unescape(encodeURIComponent(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
+function b64dec(s) { s = s.replace(/-/g, "+").replace(/_/g, "/"); return decodeURIComponent(escape(atob(s))); }
+function lireCfg() { try { return JSON.parse(localStorage.getItem(CLE_CFG)) || null; } catch (e) { return null; } }
+function ecrireCfg(c) { localStorage.setItem(CLE_CFG, JSON.stringify(c)); }
+
+// Configuration reçue par le code QR : dans le fragment (#), jamais envoyé au serveur.
+if (location.hash.startsWith("#config=")) {
+  try { ecrireCfg(JSON.parse(b64dec(location.hash.slice(8)))); } catch (e) { alert("Code QR illisible."); }
+  history.replaceState(null, "", location.pathname);
+}
+
+function lireFormulaire() {
+  return { projet: $("fProjet").value.trim(), client: $("fClient").value.trim(), secret: $("fSecret").value.trim(),
+           jeton: $("fJeton").value.trim(), ntfy: $("fNtfy").value.trim() };
+}
+function formulaireValide(c) {
+  if (!c.projet || !c.client || !c.secret || !c.jeton) { $("cfgErreur").textContent = "Les quatre premiers champs sont obligatoires."; return false; }
+  $("cfgErreur").textContent = ""; return true;
+}
+function afficherConfig() {
+  const c = lireCfg() || {};
+  $("fProjet").value = c.projet || ""; $("fClient").value = c.client || ""; $("fSecret").value = c.secret || "";
+  $("fJeton").value = c.jeton || ""; $("fNtfy").value = c.ntfy || "";
+  $("qrBox").replaceChildren(); $("qrAide").hidden = true;
+  $("ecranPrincipal").hidden = true; $("ecranConfig").hidden = false;
+}
+function afficherPrincipal() {
+  $("ecranConfig").hidden = true; $("ecranPrincipal").hidden = false; actualiser();
+}
+$("btnReglages").onclick = afficherConfig;
+$("retour").onclick = () => lireCfg() ? afficherPrincipal() : null;
+$("enregistrer").onclick = () => { const c = lireFormulaire(); if (!formulaireValide(c)) return; ecrireCfg(c); jetonAcces = null; appareil = null; afficherPrincipal(); };
+$("effacer").onclick = () => {
+  if (!confirm("Effacer les accès enregistrés sur cet appareil ?")) return;
+  localStorage.removeItem(CLE_CFG); localStorage.removeItem(CLE_NOTIFS); afficherConfig();
+};
+$("btnQr").onclick = async () => {
+  const c = lireFormulaire(); if (!formulaireValide(c)) return;
+  const url = location.origin + location.pathname + "#config=" + b64enc(JSON.stringify(c));
+  try {
+    if (!window.qrcode) await new Promise((ok, ko) => { const s = document.createElement("script");
+      s.src = "https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"; s.onload = ok; s.onerror = ko; document.head.append(s); });
+    const qr = qrcode(0, "L"); qr.addData(url); qr.make();
+    $("qrBox").innerHTML = qr.createImgTag(5, 8); $("qrAide").hidden = false;
+  } catch (e) { $("cfgErreur").textContent = "Impossible de générer le code QR."; }
+};
+
+// ---------------------------------------------------------------- Nest
+let jetonAcces = null, expiration = 0, appareil = null, etatNest = null;
+
+async function jeton() {
+  if (jetonAcces && Date.now() < expiration - 60000) return jetonAcces;
+  const c = lireCfg();
+  const r = await fetch("https://oauth2.googleapis.com/token", { method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: c.client, client_secret: c.secret, refresh_token: c.jeton, grant_type: "refresh_token" }) });
+  const d = await r.json();
+  if (!r.ok) throw new Error("Connexion Google refusée (" + (d.error || r.status) + ").");
+  jetonAcces = d.access_token; expiration = Date.now() + d.expires_in * 1000;
+  return jetonAcces;
+}
+async function sdm(chemin, corps) {
+  const r = await fetch(SDM + "/" + chemin, { method: corps ? "POST" : "GET",
+    headers: { Authorization: "Bearer " + await jeton(), "Content-Type": "application/json" },
+    body: corps ? JSON.stringify(corps) : undefined });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((d.error && d.error.message) || ("Erreur " + r.status));
+  return d;
+}
+async function trouverAppareil() {
+  if (appareil) return appareil;
+  const d = await sdm("enterprises/" + lireCfg().projet + "/devices");
+  const t = (d.devices || []).find(a => a.type.endsWith("THERMOSTAT"));
+  if (!t) throw new Error("Aucun thermostat trouvé.");
+  return appareil = t.name;
+}
+async function lireNest() {
+  const t = (await sdm(await trouverAppareil())).traits;
+  return {
+    mode: t["sdm.devices.traits.ThermostatMode"].mode,
+    eco: t["sdm.devices.traits.ThermostatEco"].mode === "MANUAL_ECO",
+    ecoMin: t["sdm.devices.traits.ThermostatEco"].heatCelsius,
+    consigne: (t["sdm.devices.traits.ThermostatTemperatureSetpoint"] || {}).heatCelsius,
+    interieur: t["sdm.devices.traits.Temperature"].ambientTemperatureCelsius,
+    humidite: (t["sdm.devices.traits.Humidity"] || {}).ambientHumidityPercent,
+    hvac: (t["sdm.devices.traits.ThermostatHvac"] || {}).status,
+  };
+}
+async function commande(cmd, params) {
+  await sdm(await trouverAppareil() + ":executeCommand", { command: "sdm.devices.commands." + cmd, params });
+}
+
+const fmt = x => (Math.round(x * 10) / 10).toLocaleString("fr-CA", { minimumFractionDigits: x % 1 ? 1 : 0, maximumFractionDigits: 1 });
+
+function afficherNest() {
+  const e = etatNest; if (!e) return;
+  $("tInt").textContent = fmt(e.interieur);
+  $("humid").textContent = e.humidite != null ? ` · ${Math.round(e.humidite)} % d'humidité` : "";
+  const chauffe = e.hvac === "HEATING";
+  $("hvac").textContent = e.mode !== "HEAT" ? "Chauffage désactivé" : chauffe ? "● Chauffe en cours" : "Au repos";
+  $("hvac").classList.toggle("chauffe", chauffe);
+  const actifs = e.mode === "HEAT" && !e.eco;
+  $("plus").disabled = $("moins").disabled = !actifs;
+  if (consigneEnAttente != null) { $("cons").textContent = fmt(consigneEnAttente) + " °C"; $("consLabel").textContent = "consigne"; }
+  else if (e.eco) { $("cons").textContent = e.ecoMin != null ? fmt(e.ecoMin) + " °C" : "Eco"; $("consLabel").textContent = "minimum Eco"; }
+  else if (e.mode !== "HEAT") { $("cons").textContent = "–"; $("consLabel").textContent = e.mode === "OFF" ? "arrêté" : e.mode.toLowerCase(); }
+  else { $("cons").textContent = fmt(e.consigne) + " °C"; $("consLabel").textContent = "consigne"; }
+  $("eco").textContent = e.eco ? "Mode Eco activé — toucher pour quitter" : "Passer en mode Eco";
+  $("eco").classList.toggle("actif", e.eco);
+  $("eco").disabled = e.mode !== "HEAT";
+}
+
+// Changer la consigne : on regroupe les touches, puis on envoie après 1,2 s sans toucher.
+let consigneEnAttente = null, minuterie = null;
+function ajuster(delta) {
+  if (!etatNest || etatNest.mode !== "HEAT" || etatNest.eco) return;
+  const base = consigneEnAttente != null ? consigneEnAttente : etatNest.consigne;
+  consigneEnAttente = Math.min(26, Math.max(10, Math.round((base + delta) * 2) / 2));
+  afficherNest(); $("envoi").textContent = "…";
+  clearTimeout(minuterie);
+  minuterie = setTimeout(async () => {
+    const valeur = consigneEnAttente;
+    try {
+      await commande("ThermostatTemperatureSetpoint.SetHeat", { heatCelsius: valeur });
+      etatNest.consigne = valeur; $("envoi").textContent = `Consigne réglée à ${fmt(valeur)} °C`;
+    } catch (e) { $("envoi").textContent = "Échec : " + e.message; }
+    consigneEnAttente = null; afficherNest(); setTimeout(lireEtAfficherNest, 3000);
+  }, 1200);
+}
+$("plus").onclick = () => ajuster(0.5);
+$("moins").onclick = () => ajuster(-0.5);
+$("eco").onclick = async () => {
+  if (!etatNest) return;
+  const vers = !etatNest.eco; $("envoi").textContent = "…";
+  try {
+    await commande("ThermostatEco.SetMode", { mode: vers ? "MANUAL_ECO" : "OFF" });
+    $("envoi").textContent = vers ? "Mode Eco activé" : "Mode Eco désactivé";
+  } catch (e) { $("envoi").textContent = "Échec : " + e.message; }
+  setTimeout(lireEtAfficherNest, 2000);
+};
+
+async function lireEtAfficherNest() {
+  try { etatNest = await lireNest(); afficherNest(); }
+  catch (e) { $("hvac").textContent = "Thermostat injoignable"; $("envoi").textContent = e.message; }
+}
+
+// ---------------------------------------------------------------- statut Flex D
+const ETIQ = { aucun: "Normal", annonce: "Pic annoncé", prechauffage: "Préchauffage", pointe: "Pic en cours",
+               retour: "Fin du pic", erreur: "Erreur", pause: "En pause" };
+function el(tag, texte, classe) { const e = document.createElement(tag); e.textContent = texte; if (classe) e.className = classe; return e; }
+function ilya(d) { const m = Math.round((Date.now() - d) / 60000); return m < 1 ? "à l'instant" : m < 60 ? `il y a ${m} min` : `il y a ${Math.floor(m / 60)} h`; }
+
+async function lireStatut() {
+  const t = Date.now();
+  const urls = [`../statut.json?t=${t}`, `https://raw.githubusercontent.com/${DEPOT}/main/docs/statut.json?t=${t}`];
+  const res = (await Promise.all(urls.map(u => fetch(u, { cache: "no-store" }).then(r => r.ok ? r.json() : null).catch(() => null)))).filter(Boolean);
+  return res.length ? res.reduce((a, b) => new Date(b.depuis || 0) > new Date(a.depuis || 0) ? b : a) : null;
+}
+async function afficherStatut() {
+  const s = await lireStatut();
+  if (s) {
+    $("statut").dataset.etat = s.etat;
+    $("sPastille").textContent = ETIQ[s.etat] || s.etat;
+    $("sTitre").textContent = s.titre;
+    $("sDetails").replaceChildren(...s.details.map(t => el("p", t)));
+    const ul = $("prochains"); ul.replaceChildren();
+    if (!s.prochains.length) ul.append(el("li", "Aucun pic annoncé.", "doux"));
+    for (const p of s.prochains) { const li = el("li", ""); li.append(el("div", p.texte, "titre"), el("div", p.prechauffage, "sous")); ul.append(li); }
+  }
+  try {
+    const d = await (await fetch(`https://api.github.com/repos/${DEPOT}/actions/workflows/chauffage.yml/runs?per_page=5`)).json();
+    const run = (d.workflow_runs || []).find(x => x.status === "completed");
+    if (run) $("sVerif").textContent = `Vérifié ${ilya(new Date(run.updated_at))}${run.conclusion === "failure" ? " · échec" : ""}`;
+  } catch (e) {}
+}
+
+// ---------------------------------------------------------------- notifications (historique ntfy)
+async function afficherNotifs() {
+  const c = lireCfg(); const ul = $("notifs");
+  let liste = []; try { liste = JSON.parse(localStorage.getItem(CLE_NOTIFS)) || []; } catch (e) {}
+  if (c && c.ntfy) {
+    try {
+      const txt = await (await fetch(`https://ntfy.sh/${encodeURIComponent(c.ntfy)}/json?poll=1&since=12h`)).text();
+      const ids = new Set(liste.map(n => n.id));
+      for (const ligne of txt.trim().split("\n")) {
+        if (!ligne) continue; const m = JSON.parse(ligne);
+        if (m.event === "message" && !ids.has(m.id)) liste.push({ id: m.id, time: m.time, title: m.title || "", message: m.message || "" });
+      }
+      liste.sort((a, b) => b.time - a.time); liste = liste.slice(0, 40);
+      localStorage.setItem(CLE_NOTIFS, JSON.stringify(liste));
+    } catch (e) {}
+  }
+  ul.replaceChildren();
+  if (!liste.length) { ul.append(el("li", c && c.ntfy ? "Aucune notification récente." : "Ajoute ton sujet ntfy dans les réglages.", "doux")); return; }
+  for (const n of liste.slice(0, 15)) {
+    const li = el("li", "");
+    li.append(el("div", new Date(n.time * 1000).toLocaleString("fr-CA", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }), "quand"),
+              el("div", n.title, "titre"), el("div", n.message, "sous"));
+    ul.append(li);
+  }
+}
+
+// ---------------------------------------------------------------- démarrage
+function actualiser() { if (!lireCfg()) return; lireEtAfficherNest(); afficherStatut(); afficherNotifs(); }
+$("btnActualiser").onclick = actualiser;
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("ecranPrincipal").hidden) actualiser(); });
+setInterval(() => { if (!document.hidden && !$("ecranPrincipal").hidden) actualiser(); }, 60000);
+lireCfg() ? afficherPrincipal() : afficherConfig();
+</script>
+</body>
+</html>
