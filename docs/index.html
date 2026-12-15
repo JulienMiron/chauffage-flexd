@@ -24,12 +24,14 @@
   [data-etat="pointe"]       { --accent: #c2364a; --accent-fond: #f9e1e4; }
   [data-etat="erreur"]       { --accent: #c2364a; --accent-fond: #f9e1e4; }
   [data-etat="pause"]        { --accent: #6b6f76; --accent-fond: #ecebe8; }
+  [data-etat="nuit"]         { --accent: #4a5aa8; --accent-fond: #e6e9f6; }
   @media (prefers-color-scheme: dark) {
     :root { --accent-fond: #1f3326; }
     [data-etat="annonce"]      { --accent-fond: #3a2f1a; }
     [data-etat="prechauffage"] { --accent-fond: #3d2619; }
     [data-etat="pointe"], [data-etat="erreur"] { --accent-fond: #3d1e24; }
     [data-etat="pause"]        { --accent-fond: #2a2c30; }
+    [data-etat="nuit"]         { --accent: #9aa6e8; --accent-fond: #1f2338; }
   }
   * { box-sizing: border-box; }
   body {
@@ -60,6 +62,8 @@
   li { padding: 13px 16px; border-top: 1px solid var(--trait); }
   li:first-child { border-top: 0; }
   li .sous { font-size: 14px; color: var(--doux); }
+  li .quand { font-size: 12px; color: var(--doux); }
+  li .titre { font-weight: 600; }
   .vide { color: var(--doux); }
   footer { margin-top: 28px; font-size: 12px; color: var(--doux); text-align: center; }
   footer a { color: inherit; }
@@ -80,6 +84,11 @@
   </div>
 
   <section>
+    <h2>Prochains changements</h2>
+    <ul id="changements"><li class="vide">…</li></ul>
+  </section>
+
+  <section>
     <h2>Prochains pics</h2>
     <ul id="prochains"><li class="vide">…</li></ul>
   </section>
@@ -95,7 +104,7 @@
 <script>
 const DEPOT = "JulienMiron/chauffage-flexd";
 const ETIQUETTES = { aucun: "Normal", annonce: "Pic annoncé", prechauffage: "Préchauffage",
-  pointe: "Pic en cours", retour: "Fin du pic", erreur: "Erreur", pause: "En pause" };
+  pointe: "Pic en cours", retour: "Fin du pic", nuit: "Nuit", erreur: "Erreur", pause: "En pause" };
 
 function el(tag, texte, classe) { const e = document.createElement(tag); e.textContent = texte; if (classe) e.className = classe; return e; }
 
@@ -160,6 +169,13 @@ async function rafraichir() {
     document.getElementById("depuis").textContent = s.depuis
       ? `Depuis le ${new Date(s.depuis).toLocaleString("fr-CA", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" })}`
       : "";
+    const ch = document.getElementById("changements"); ch.replaceChildren();
+    if (!(s.changements || []).length) ch.append(el("li", "Aucun changement prévu.", "vide"));
+    for (const c of s.changements || []) {
+      const li = el("li", "");
+      li.append(el("div", c.quand, "quand"), el("div", c.libelle, "titre"), el("div", c.texte, "sous"));
+      ch.append(li);
+    }
     liste("prochains", s.prochains, "Aucun pic annoncé.", "prechauffage");
     liste("recents", s.recents, "Aucun pic cet hiver.");
   }

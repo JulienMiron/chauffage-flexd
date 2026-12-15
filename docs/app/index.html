@@ -14,10 +14,12 @@
 <style>
   :root { --fond:#f4f1ec; --carte:#fff; --texte:#1d1f22; --doux:#6b6f76; --trait:#e4dfd6;
           --chaud:#d4622a; --chaud-fond:#fbe7dc; --vert:#3f8f5b; --vert-fond:#e7f2ea;
-          --ambre:#b7791f; --ambre-fond:#f8eedc; --rouge:#c2364a; --rouge-fond:#f9e1e4; }
+          --ambre:#b7791f; --ambre-fond:#f8eedc; --rouge:#c2364a; --rouge-fond:#f9e1e4;
+          --nuit:#4a5aa8; --nuit-fond:#e6e9f6; }
   @media (prefers-color-scheme: dark) {
     :root { --fond:#16181b; --carte:#202328; --texte:#eceae6; --doux:#9a9ea5; --trait:#30343a;
-            --chaud-fond:#3d2619; --vert-fond:#1f3326; --ambre-fond:#3a2f1a; --rouge-fond:#3d1e24; }
+            --chaud-fond:#3d2619; --vert-fond:#1f3326; --ambre-fond:#3a2f1a; --rouge-fond:#3d1e24;
+            --nuit:#9aa6e8; --nuit-fond:#1f2338; }
   }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--fond); color:var(--texte);
@@ -55,6 +57,7 @@
   .statut[data-etat="prechauffage"] { background:var(--chaud-fond); } .statut[data-etat="prechauffage"] .pastille { color:var(--chaud); }
   .statut[data-etat="pointe"], .statut[data-etat="erreur"] { background:var(--rouge-fond); }
   .statut[data-etat="pointe"] .pastille, .statut[data-etat="erreur"] .pastille { color:var(--rouge); }
+  .statut[data-etat="nuit"] { background:var(--nuit-fond); } .statut[data-etat="nuit"] .pastille { color:var(--nuit); }
   .pastille { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:var(--vert); }
   #sTitre { font-size:20px; font-weight:700; margin:6px 0; line-height:1.25; }
   #sDetails p { margin:3px 0; font-size:15px; }
@@ -65,6 +68,9 @@
   li .titre { font-weight:600; font-size:15px; }
   li .sous { font-size:14px; color:var(--doux); }
   li .quand { font-size:12px; color:var(--doux); }
+  li .ligne { display:flex; justify-content:space-between; align-items:baseline; gap:12px; }
+  li .cible { font-weight:700; font-size:15px; white-space:nowrap; }
+  li.ch-nuit .cible { color:var(--nuit); } li.ch-chaud .cible { color:var(--chaud); } li.ch-pic .cible { color:var(--rouge); }
 
   /* Configuration */
   label { display:block; font-size:13px; font-weight:600; color:var(--doux); margin:14px 0 4px; }
@@ -112,6 +118,9 @@
       <div id="sDetails"></div>
       <div class="doux" id="sVerif"></div>
     </div>
+
+    <h2>Prochains changements</h2>
+    <ul id="changements"><li class="doux">…</li></ul>
 
     <h2>Prochains pics</h2>
     <ul id="prochains"><li class="doux">…</li></ul>
@@ -293,13 +302,42 @@ $("eco").onclick = async () => {
 };
 
 async function lireEtAfficherNest() {
-  try { etatNest = await lireNest(); afficherNest(); }
+  try { etatNest = await lireNest(); afficherNest(); afficherChangements(); }
   catch (e) { $("hvac").textContent = "Thermostat injoignable"; $("envoi").textContent = e.message; }
 }
 
 // ---------------------------------------------------------------- statut Flex D
 const ETIQ = { aucun: "Normal", annonce: "Pic annoncé", prechauffage: "Préchauffage", pointe: "Pic en cours",
-               retour: "Fin du pic", erreur: "Erreur", pause: "En pause" };
+               retour: "Fin du pic", nuit: "Nuit", erreur: "Erreur", pause: "En pause" };
+let dernierStatut = null;
+
+// Consigne habituelle, pour écrire les prochains changements en degrés :
+// celle d'avant la nuit ou d'avant le pic si le script l'a changée, sinon celle du Nest.
+function consigneHabituelle(s) {
+  const m = (s && s.memoire) || {};
+  if (m.nuit && m.nuit.baissee && !m.nuit.remontee && m.nuit.consigne_base != null) return m.nuit.consigne_base;
+  if (m.consigne_base != null) return m.consigne_base;
+  const e = etatNest;
+  if (e && e.mode === "HEAT" && !e.eco && e.consigne != null) return e.consigne;
+  return null;
+}
+const CLASSE_CH = { nuit: "ch-nuit", remontee: "ch-chaud", retour: "ch-chaud", prechauffage: "ch-chaud", pointe: "ch-pic" };
+function afficherChangements() {
+  const s = dernierStatut, ul = $("changements"); if (!s) return;
+  const liste = s.changements || [];
+  ul.replaceChildren();
+  if (!liste.length) { ul.append(el("li", s.etat === "pause" ? "Automatisation en pause." : "Aucun changement prévu.", "doux")); return; }
+  const base = consigneHabituelle(s);
+  for (const c of liste) {
+    const li = el("li", ""); if (CLASSE_CH[c.type]) li.className = CLASSE_CH[c.type];
+    const ligne = el("div", "", "ligne");
+    ligne.append(el("div", c.libelle, "titre"));
+    if (c.type === "pointe") ligne.append(el("div", "Eco", "cible"));
+    else if (c.ecart != null && base != null) ligne.append(el("div", fmt(base + c.ecart) + " °C", "cible"));
+    li.append(el("div", c.quand, "quand"), ligne, el("div", c.texte, "sous"));
+    ul.append(li);
+  }
+}
 function el(tag, texte, classe) { const e = document.createElement(tag); e.textContent = texte; if (classe) e.className = classe; return e; }
 function ilya(d) { const m = Math.round((Date.now() - d) / 60000); return m < 1 ? "à l'instant" : m < 60 ? `il y a ${m} min` : `il y a ${Math.floor(m / 60)} h`; }
 
@@ -319,6 +357,7 @@ async function afficherStatut() {
     const ul = $("prochains"); ul.replaceChildren();
     if (!s.prochains.length) ul.append(el("li", "Aucun pic annoncé.", "doux"));
     for (const p of s.prochains) { const li = el("li", ""); li.append(el("div", p.texte, "titre"), el("div", p.prechauffage, "sous")); ul.append(li); }
+    dernierStatut = s; afficherChangements();
   }
   try {
     const d = await (await fetch(`https://api.github.com/repos/${DEPOT}/actions/workflows/chauffage.yml/runs?per_page=5`)).json();

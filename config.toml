@@ -29,6 +29,17 @@ pendant = "eco"
 # Pendant combien de minutes après la fin de l'événement on remet la consigne normale.
 minutes = 60
 
+[nuit]
+# Baisse de la consigne pendant la nuit. Mettre actif = false pour l'arrêter.
+actif = true
+debut = "22:00"            # heure où la consigne baisse
+lever = "6:00"             # heure où la maison doit être revenue à la consigne habituelle
+baisse = 1.0               # °C de moins que ta consigne du moment (jamais sous 17 °C)
+# Remontée : la consigne habituelle revient tant d'heures avant le lever, le temps de réchauffer.
+heures_remontee = 2.5             # ex. à 3 h 30 pour 6 h
+heures_remontee_tres_froid = 3.0  # si on prévoit moins de -15 °C au lever
+# Pas de baisse la nuit qui précède un pic du matin : le préchauffage prend le relais.
+
 [meteo]
 # Sainte-Foy (prévision Open-Meteo, sans clé).
 latitude = 46.776

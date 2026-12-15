@@ -7,6 +7,8 @@ annoncés et l'état du Nest, puis décide quoi faire.
 - Préchauffage : quelques heures avant un événement, consigne normale + hausse.
 - Pointe : mode Eco (ou consigne réduite) pendant l'événement.
 - Retour : dans l'heure qui suit, sortie d'Eco et consigne normale.
+- Nuit : à l'heure du coucher, consigne baissée ; remontée assez tôt pour que la maison
+  soit réchauffée à l'heure du lever. Pas de baisse la nuit qui précède un pic du matin.
 - Le reste du temps, le script ne touche à rien (tes réglages manuels sont respectés).
 
 Variables d'environnement :
@@ -30,7 +32,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from datetime import time as heure_du_jour
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -83,6 +86,9 @@ def evenements(offre: str) -> list[tuple[datetime, datetime]]:
     return sorted(res)
 
 
+_PREVISION: dict = {}  # une seule requête Open-Meteo par passage
+
+
 def temperature_prevue(moment: datetime, cfg: dict) -> float | None:
     """Température extérieure prévue à l'heure du moment (Open-Meteo)."""
     params = urllib.parse.urlencode({
@@ -93,7 +99,12 @@ def temperature_prevue(moment: datetime, cfg: dict) -> float | None:
         "forecast_days": 3,
     })
     try:
-        d = requete(f"{URL_METEO}?{params}")
+        if "donnees" not in _PREVISION:
+            _PREVISION["donnees"] = None
+            _PREVISION["donnees"] = requete(f"{URL_METEO}?{params}")
+        d = _PREVISION["donnees"]
+        if d is None:
+            return None
         cle = moment.astimezone(TZ).strftime("%Y-%m-%dT%H:00")
         return d["hourly"]["temperature_2m"][d["hourly"]["time"].index(cle)]
     except Exception as e:  # la météo n'est qu'un raffinement
@@ -228,6 +239,85 @@ def actions_voulues(phase: Phase, etat: dict, cfg: dict, base: float | None = No
     return acts
 
 
+# --------------------------------------------------------------------------- nuit
+
+PLANCHER = 17.0  # jamais de consigne de nuit plus basse
+
+
+def _heure(texte: str) -> heure_du_jour:
+    hh, mm = texte.split(":")
+    return heure_du_jour(int(hh), int(mm))
+
+
+@dataclass
+class Nuit:
+    cle: str             # date du soir, ex. « 2026-12-15 »
+    debut: datetime      # baisse de la consigne
+    remontee: datetime   # retour à la consigne habituelle
+    lever: datetime      # heure où la maison doit être revenue à la consigne habituelle
+    sautee: bool         # pas de baisse : un pic commence avant la fin de la matinée
+
+
+def nuit_active(cfg: dict) -> bool:
+    return bool(cfg.get("nuit", {}).get("actif"))
+
+
+def heures_remontee(temp: float | None, cfg: dict) -> float:
+    n = cfg["nuit"]
+    if temp is not None and temp < -15:
+        return n["heures_remontee_tres_froid"]
+    return n["heures_remontee"]
+
+
+def nuit_du_soir(soir: date, evts, cfg: dict, temp_fn=temperature_prevue) -> Nuit:
+    n = cfg["nuit"]
+    debut = datetime.combine(soir, _heure(n["debut"]), TZ)
+    lever = datetime.combine(soir + timedelta(days=1), _heure(n["lever"]), TZ)
+    t = temp_fn(lever, cfg)
+    t = None if t is None else round(t)  # arrondi : l'heure de remontée ne bouge pas à chaque prévision
+    remontee = lever - timedelta(hours=heures_remontee(t, cfg))
+    # Un pic qui commence entre le coucher et la fin de la matinée : pas de baisse cette nuit-là
+    # (le préchauffage prend le relais).
+    sautee = any(debut <= d < lever + timedelta(hours=4) for d, _ in evts)
+    return Nuit(soir.isoformat(), debut, remontee, lever, sautee)
+
+
+def nuit_en_cours(maintenant: datetime, evts, cfg: dict, temp_fn=temperature_prevue) -> Nuit | None:
+    """La nuit dont on est entre le coucher et midi le lendemain (rattrapage), sinon None."""
+    if not nuit_active(cfg):
+        return None
+    m = maintenant.astimezone(TZ)
+    soir = m.date() if m.time() >= _heure(cfg["nuit"]["debut"]) else m.date() - timedelta(days=1)
+    n = nuit_du_soir(soir, evts, cfg, temp_fn)
+    if n.debut <= m < n.lever + timedelta(hours=6):
+        return n
+    return None
+
+
+def actions_nuit(n: Nuit, maintenant: datetime, etat: dict, memo: dict, cfg: dict) -> tuple[list, dict]:
+    """Commandes de la nuit et mémoire de nuit mise à jour.
+    mémoire : {"cle", "baissee", "remontee", "consigne_base", "consigne_nuit"}"""
+    memo = dict(memo) if memo.get("cle") == n.cle else {"cle": n.cle}
+    acts: list[tuple[str, object]] = []
+    if etat["mode"] != "HEAT" or etat["eco"] or etat["consigne"] is None:
+        return acts, memo  # chauffage arrêté ou en Eco : on n'y touche pas
+    if memo.get("baissee") and not memo.get("remontee"):
+        if maintenant >= n.remontee or n.sautee:  # c'est l'heure, ou un pic du matin vient d'être annoncé
+            # On ne remet la consigne que si elle est encore celle de la nuit :
+            # si tu l'as changée toi-même pendant la nuit, on n'y touche plus.
+            if abs(etat["consigne"] - memo["consigne_nuit"]) <= 0.05:
+                acts.append(("consigne", memo["consigne_base"]))
+            memo["remontee"] = True
+        return acts, memo
+    if not memo.get("baissee") and not n.sautee and n.debut <= maintenant < n.remontee:
+        base = round(etat["consigne"], 1)
+        cible = max(PLANCHER, round(base - cfg["nuit"]["baisse"], 1))
+        if cible < base - 0.05:
+            acts.append(("consigne", cible))
+            memo.update({"baissee": True, "consigne_base": base, "consigne_nuit": cible})
+    return acts, memo
+
+
 def journaliser(maintenant: datetime, phase: Phase, acts) -> None:
     """Journal public : seulement l'heure, l'événement (public), la météo et les actions.
     Aucune donnée de la maison (température intérieure, consigne, état du Nest)."""
@@ -294,8 +384,76 @@ def texte_nest(nest_etat: dict | None, defaut: float) -> str:
     return "Consigne habituelle maintenue."
 
 
+def majuscule(s: str) -> str:
+    return s[:1].upper() + s[1:]
+
+
+def quand(d: datetime, maintenant: datetime) -> str:
+    """« Ce soir, 22 h », « Cette nuit, 3 h 30 », « Demain, 6 h », « Jeudi 17 décembre, 4 h »."""
+    d, m = d.astimezone(TZ), maintenant.astimezone(TZ)
+    if d.date() == m.date():
+        mot = "Cette nuit" if d.hour < 6 and m.hour < 6 else "Ce soir" if d.hour >= 18 else "Aujourd'hui"
+    elif d.date() == m.date() + timedelta(days=1):
+        mot = "Cette nuit" if d.hour < 6 and m.hour >= 18 else "Demain"
+    else:
+        mot = jour(d).capitalize()
+    return f"{mot}, {h(d)}"
+
+
+def changements_prevus(maintenant: datetime, evts, cfg: dict, memo_nuit: dict | None = None,
+                       temp_fn=temperature_prevue, heures: int = 48) -> list[dict]:
+    """Prochains changements que le script fera au thermostat (48 prochaines heures).
+    Textes relatifs à ta consigne habituelle (page publique) ; « ecart » sert à l'app privée
+    pour afficher la consigne en degrés (None : mode Eco ou consigne fixe)."""
+    memo_nuit = memo_nuit or {}
+    limite = maintenant + timedelta(hours=heures)
+    items = []
+
+    def ajouter(moment, type_, libelle, texte, ecart):
+        if maintenant < moment <= limite:
+            items.append({"moment": moment.isoformat(timespec="minutes"), "type": type_,
+                          "quand": quand(moment, maintenant), "libelle": libelle,
+                          "texte": texte, "ecart": ecart})
+
+    if nuit_active(cfg):
+        baisse = cfg["nuit"]["baisse"]
+        m = maintenant.astimezone(TZ)
+        for k in (-1, 0, 1, 2):
+            n = nuit_du_soir(m.date() + timedelta(days=k), evts, cfg, temp_fn)
+            if n.sautee:
+                if not (memo_nuit.get("cle") == n.cle and memo_nuit.get("baissee")):
+                    ajouter(n.debut, "sans_nuit", "Pas de baisse cette nuit",
+                            "Pic le lendemain matin : le préchauffage remplace la baisse de nuit.", None)
+                    continue
+                # baisse déjà faite, puis pic annoncé : la remontée se fait au prochain passage
+                continue
+            if n.debut > maintenant:
+                ajouter(n.debut, "nuit", "Baisse pour la nuit",
+                        f"Consigne habituelle − {deg(baisse)}.", -baisse)
+                ajouter(n.remontee, "remontee", "Remontée",
+                        f"Consigne habituelle, pour une maison réchauffée à {h(n.lever)}.", 0.0)
+            elif memo_nuit.get("cle") == n.cle and memo_nuit.get("baissee") and not memo_nuit.get("remontee"):
+                ajouter(n.remontee, "remontee", "Remontée",
+                        f"Consigne habituelle, pour une maison réchauffée à {h(n.lever)}.", 0.0)
+
+    hausse = cfg["prechauffage"]["hausse"]
+    for debut, fin in evts:
+        if fin <= maintenant or debut > limite:
+            continue
+        t = temp_fn(debut, cfg)
+        t = None if t is None else round(t)
+        dp = debut - timedelta(hours=heures_prechauffage(t, cfg))
+        ajouter(dp, "prechauffage", "Préchauffage", f"Consigne habituelle + {deg(hausse)} jusqu'au pic.", hausse)
+        ajouter(debut, "pointe", "Début du pic",
+                f"{majuscule(pendant_texte(cfg, t))} jusqu'à {h(fin)}.", None)
+        ajouter(fin, "retour", "Fin du pic", "Retour à la consigne habituelle.", 0.0)
+    items.sort(key=lambda x: x["moment"])
+    return items[:8]
+
+
 def calculer_statut(maintenant, evts, phase, cfg, temp_fn=temperature_prevue, note=None,
-                    nest_etat: dict | None = None, base: float | None = None) -> dict:
+                    nest_etat: dict | None = None, base: float | None = None,
+                    nuit: Nuit | None = None, memo_nuit: dict | None = None) -> dict:
     actuelle = (nest_etat["consigne"] if nest_etat and not nest_etat["eco"] and nest_etat["consigne"] is not None
                 else cfg["consigne_normale"])
     normale = base if base is not None else actuelle
@@ -328,6 +486,12 @@ def calculer_statut(maintenant, evts, phase, cfg, temp_fn=temperature_prevue, no
     elif phase is not None and phase.nom == "retour":
         etat, titre = "retour", f"Pic terminé à {h(phase.fin)}"
         details = ["Retour à la consigne habituelle."]
+    elif (nuit is not None and memo_nuit and memo_nuit.get("cle") == nuit.cle
+          and memo_nuit.get("baissee") and not memo_nuit.get("remontee")):
+        etat, titre = "nuit", f"Nuit : consigne baissée de {deg(cfg['nuit']['baisse'])}"
+        details = [f"Remontée à {h(nuit.remontee)}, pour une maison réchauffée à {h(nuit.lever)}."]
+        if prochains:
+            details.append(f"Prochain pic : {prochains[0]['texte'][0].lower()}{prochains[0]['texte'][1:]}.")
     elif prochains:
         p0 = prochains[0]
         d0 = datetime.fromisoformat(p0["debut"])
@@ -341,7 +505,8 @@ def calculer_statut(maintenant, evts, phase, cfg, temp_fn=temperature_prevue, no
     if note:
         details.append(note)
     return {"etat": etat, "titre": titre, "details": details,
-            "prochains": prochains, "recents": recents}
+            "prochains": prochains, "recents": recents,
+            "changements": changements_prevus(maintenant, evts, cfg, memo_nuit, temp_fn)}
 
 
 def lire_statut() -> dict:
@@ -368,7 +533,7 @@ def publier_statut(statut: dict, maintenant: datetime, ecrire: bool) -> None:
     """Écrit docs/statut.json si quelque chose a changé et envoie les notifications."""
     ancien = lire_statut()
     statut.setdefault("echecs", 0)
-    cles = ("etat", "titre", "details", "prochains", "recents", "memoire")
+    cles = ("etat", "titre", "details", "prochains", "recents", "changements", "memoire")
     if all(ancien.get(k) == statut.get(k) for k in cles):
         if ancien.get("echecs", 0) == statut["echecs"]:
             return
@@ -407,31 +572,64 @@ def executer(maintenant: datetime, cfg: dict, simulation: bool) -> tuple[dict, l
           + (", ".join(f"{d:%d/%m %H:%M}–{f:%H:%M}" for d, f in a_venir) or "aucun"))
 
     phase = phase_actuelle(maintenant, evts, cfg)
+    nuit = nuit_en_cours(maintenant, evts, cfg)
     nest = Nest(os.environ["NEST_PROJET"], os.environ["NEST_CLIENT_ID"],
                 os.environ["NEST_CLIENT_SECRET"], os.environ["NEST_REFRESH_TOKEN"],
                 os.environ.get("NEST_APPAREIL") or None)
     etat = nest.etat()  # jamais affiché dans les journaux : ils sont publics
 
+    ancienne = lire_statut().get("memoire") or {}
+    # Mémoire de la nuit en cours (baisse faite ? consigne d'avant la nuit ?), gardée dans docs/statut.json.
+    memo_nuit = dict(ancienne.get("nuit") or {})
+    if nuit is None or memo_nuit.get("cle") != nuit.cle:
+        memo_nuit = {} if nuit is None else {"cle": nuit.cle}
+    nuit_baissee = bool(memo_nuit.get("baissee") and not memo_nuit.get("remontee"))
+
     # Consigne de base = celle que tu avais juste avant l'événement, gardée dans docs/statut.json.
     memoire, base = {}, None
     if phase is not None:
         cle = phase.debut.isoformat()
-        ancienne = lire_statut().get("memoire") or {}
         if ancienne.get("evenement") == cle:
             base = ancienne.get("consigne_base")
+        elif nuit_baissee:
+            # Pic annoncé après la baisse de nuit : la consigne habituelle est celle d'avant la nuit.
+            base = memo_nuit.get("consigne_base")
         elif phase.nom in ("prechauffage", "pointe") and not etat["eco"] and etat["consigne"] is not None:
             base = round(etat["consigne"], 1)
         if base is None:
             base = cfg["consigne_normale"]
+        if nuit_baissee:
+            memo_nuit["remontee"] = True  # le préchauffage remplace la remontée de nuit
         memoire = {"evenement": cle, "consigne_base": base}
 
     def statut(note=None):
-        st = calculer_statut(maintenant, evts, phase, cfg, note=note or note_essai(), nest_etat=etat, base=base)
-        st["memoire"] = memoire
+        st = calculer_statut(maintenant, evts, phase, cfg, note=note or note_essai(), nest_etat=etat, base=base,
+                             nuit=nuit, memo_nuit=memo_nuit)
+        st["memoire"] = dict(memoire, nuit=memo_nuit) if memo_nuit else memoire
         return st
 
+    if phase is None and nuit is not None:
+        if etat["mode"] != "HEAT":
+            print("Nuit, mais le Nest n'est pas en mode chauffage : on n'y touche pas.")
+            return statut(), []
+        acts, nouveau = actions_nuit(nuit, maintenant, etat, memo_nuit, cfg)
+        memo_nuit.clear()
+        memo_nuit.update(nouveau)
+        print(f"Nuit du {nuit.cle} : baisse à {nuit.debut:%H:%M}, remontée à {nuit.remontee:%H:%M}, "
+              f"lever à {nuit.lever:%H:%M}" + (" (pas de baisse : pic du matin)" if nuit.sautee else ""))
+        if not acts:
+            print("Rien à changer pour la nuit.")
+        for action, valeur in acts:
+            print(f"{'[simulation] ' if simulation else ''}{action} (nuit)")  # valeur non affichée : journaux publics
+            if not simulation:
+                getattr(nest, action)(valeur)
+        if acts and not simulation:
+            nom = "remontee" if memo_nuit.get("remontee") else "nuit"
+            journaliser(maintenant, Phase(nom, nuit.debut, nuit.lever), acts)
+        return statut(), acts
+
     if phase is None:
-        print("Hors préchauffage, pointe et retour : rien à faire.")
+        print("Hors préchauffage, pointe, retour et nuit : rien à faire.")
         return statut(), []
     print(f"Phase : {phase.nom} (événement {phase.debut:%d/%m %H:%M}–{phase.fin:%H:%M}, "
           f"temp. ext. prévue {phase.temp_ext}, préchauffage {phase.heures_prechauffage} h)")
@@ -466,7 +664,7 @@ def main() -> int:
         print("PAUSE active : rien à faire.")
         publier_statut({"etat": "pause", "titre": "Automatisation en pause",
                         "details": ["Le script ne touche pas au thermostat (variable PAUSE)."],
-                        "prochains": [], "recents": []}, maintenant, not essai)
+                        "prochains": [], "recents": [], "changements": []}, maintenant, not essai)
         return 0
     try:
         cfg = lire_config()
@@ -487,6 +685,7 @@ def main() -> int:
                         "details": [message, "Le thermostat garde son dernier réglage."],
                         "prochains": lire_statut().get("prochains", []),
                         "recents": lire_statut().get("recents", []),
+                        "changements": lire_statut().get("changements", []),
                         "memoire": lire_statut().get("memoire", {}), "echecs": echecs}, maintenant, not essai)
         raise
     publier_statut(statut, maintenant, not essai)

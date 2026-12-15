@@ -1,6 +1,6 @@
 # Chauffage Flex D
 
-Ajuste automatiquement le thermostat Nest autour des événements de pointe Flex D d'Hydro-Québec.
+Ajuste automatiquement le thermostat Nest autour des événements de pointe Flex D d'Hydro-Québec, et baisse la consigne la nuit.
 Le script roule sur GitHub Actions, aux 5 minutes, de décembre à mars.
 
 Le dépôt est public (minutes GitHub Actions gratuites). Les accès Google sont dans les secrets, chiffrés. Ni les journaux d'exécution ni `journal.csv` ne contiennent de données de la maison : seulement les événements (publics), la météo prévue et les actions envoyées.
@@ -10,7 +10,16 @@ Le dépôt est public (minutes GitHub Actions gratuites). Les accès Google sont
 | Préchauffage | 1,5 à 3 h avant l'événement, selon la température extérieure prévue | ta consigne du moment + 1 °C |
 | Pointe | pendant l'événement | mode Eco (la température Eco réglée dans Google Home sert de plancher) |
 | Retour | dans l'heure qui suit | sortie d'Eco, retour à la consigne que tu avais avant l'événement |
+| Nuit | de 22 h à la remontée | ta consigne du moment − 1 °C (jamais sous 17 °C) |
+| Remontée | 2 h 30 avant le lever de 6 h (3 h si on prévoit moins de −15 °C) | retour à la consigne d'avant la nuit, pour une maison réchauffée à 6 h |
 | Ailleurs | — | rien : tes réglages manuels sont respectés |
+
+Règles de la nuit :
+- **Pas de baisse la nuit qui précède un pic du matin** (pic qui commence avant 10 h) : le préchauffage prend le relais. Si le pic est annoncé après la baisse, la consigne remonte au passage suivant.
+- **Tes réglages manuels sont respectés** : si tu changes la consigne pendant la nuit, le script n'y touche plus jusqu'au lendemain. Si le Nest est en Eco ou arrêté au coucher, rien ne se passe.
+- Si des passages sont manqués (Pi débranché), la remontée se fait au premier passage, jusqu'à midi.
+- Pour arrêter la baisse de nuit : `actif = false` dans la section `[nuit]` de `config.toml`. Heures et baisse se règlent au même endroit.
+- Le script ne baisse que le Nest (la chaudière). Pour des chambres plus fraîches, baisser aussi la thermopompe la nuit sur son propre thermostat.
 
 - Événements : [données ouvertes d'Hydro-Québec](https://www.hydroquebec.com/documents-donnees/donnees-ouvertes/evenements-pointe), offre `TPC-DPC`.
 - Prévision météo : Open-Meteo (Sainte-Foy).
@@ -50,5 +59,6 @@ Note : dans un dépôt public, GitHub désactive les tâches planifiées après 
   Envoyées quand un pic est annoncé, au début du préchauffage, du pic et du retour, et en cas d'erreur.
 - **Chien de garde** : à chaque passage, le workflow fait signe à healthchecks.io (secret `HC_PING_URL`).
   Si plus rien ne roule pendant une heure (Pi débranché, Internet coupé, jeton GitHub expiré), healthchecks.io envoie une alerte sur ntfy.
-- **App privée** : https://julienmiron.ca/chauffage-flexd/app/ — consigne, mode Eco, température intérieure, statut Flex D et historique des notifications.
+- **Prochains changements** : la page et l'app listent ce que le script fera dans les 48 prochaines heures (baisse de nuit, remontée, préchauffage, pic, retour). La page publique les écrit par rapport à la consigne habituelle ; l'app privée les écrit en degrés.
+- **App privée** : https://julienmiron.ca/chauffage-flexd/app/ — consigne, mode Eco, température intérieure, statut Flex D, prochains changements et historique des notifications.
   Les accès Google sont entrés une fois (transfert par code QR) et restent seulement dans l'appareil ; sans eux, l'app n'affiche rien.
