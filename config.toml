@@ -32,7 +32,7 @@ minutes = 60
 [nuit]
 # Baisse de la consigne pendant la nuit. Mettre actif = false pour l'arrêter.
 actif = true
-debut = "22:00"            # heure où la consigne baisse
+debut = "21:30"            # heure où la consigne baisse
 lever = "6:00"             # heure où la maison doit être revenue à la consigne habituelle
 baisse = 1.0               # °C de moins que ta consigne du moment (jamais sous 17 °C)
 # Remontée : la consigne habituelle revient tant d'heures avant le lever, le temps de réchauffer.
