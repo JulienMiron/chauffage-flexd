@@ -48,6 +48,7 @@ jobs:
           MAINTENANT: ${{ inputs.maintenant }}
           EVENEMENT_TEST: ${{ inputs.evenement_test || vars.EVENEMENT_TEST }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          JETON_VARIABLES: ${{ secrets.JETON_VARIABLES }}
 
       - name: Signal au chien de garde (healthchecks.io)
         if: always()

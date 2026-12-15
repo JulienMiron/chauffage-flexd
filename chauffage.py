@@ -239,6 +239,67 @@ def actions_voulues(phase: Phase, etat: dict, cfg: dict, base: float | None = No
     return acts
 
 
+# --------------------------------------------------------------------------- mode Eco programmé (app)
+
+# L'app privée garde l'heure de fin du mode Eco dans la variable de dépôt ECO_FIN
+# (Settings → Secrets and variables → Actions → Variables). Les variables ne sont visibles que
+# par les collaborateurs ; le script la lit par l'API avec le secret JETON_VARIABLES et ne l'écrit
+# jamais dans les journaux (publics). Valeurs : heure ISO 8601, ou « aucune » (pas d'heure de fin).
+VARIABLE_ECO = "ECO_FIN"
+
+
+@dataclass
+class ProgEco:
+    fin: datetime | None      # None : pas d'heure de fin
+    modifiee: datetime        # dernière modification de la variable
+
+
+def _api_variables(methode: str = "GET") -> dict | None:
+    jeton = os.environ.get("JETON_VARIABLES", "").strip()
+    if not jeton:
+        return None
+    depot = os.environ.get("GITHUB_REPOSITORY", "JulienMiron/chauffage-flexd")
+    req = urllib.request.Request(
+        f"https://api.github.com/repos/{depot}/actions/variables/{VARIABLE_ECO}", method=methode,
+        headers={"Authorization": f"Bearer {jeton}", "Accept": "application/vnd.github+json",
+                 "X-GitHub-Api-Version": "2022-11-28"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            corps = r.read()
+        return json.loads(corps) if corps else {}
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise RuntimeError(f"Variable {VARIABLE_ECO} : erreur {e.code}") from e
+
+
+def lire_prog_eco() -> ProgEco | None:
+    """Programmation Eco faite dans l'app, ou None. Une panne de GitHub n'arrête pas le script."""
+    try:
+        v = _api_variables()
+    except Exception as e:
+        print(f"Programmation Eco illisible ({str(e)[:80]}) : ignorée pour ce passage.")
+        return None
+    if not v or not v.get("value"):
+        return None
+    modifiee = datetime.fromisoformat(v.get("updated_at") or v.get("created_at") or "1970-01-01T00:00:00Z")
+    valeur = v["value"].strip()
+    if valeur == "aucune":
+        return ProgEco(None, modifiee)
+    try:
+        return ProgEco(datetime.fromisoformat(valeur), modifiee)
+    except ValueError:
+        print("Programmation Eco illisible : ignorée.")
+        return None
+
+
+def effacer_prog_eco() -> None:
+    try:
+        _api_variables("DELETE")
+    except Exception as e:
+        print(f"Programmation Eco non effacée ({str(e)[:80]}) : on réessaiera.")
+
+
 # --------------------------------------------------------------------------- nuit
 
 PLANCHER = 17.0  # jamais de consigne de nuit plus basse
@@ -453,7 +514,7 @@ def changements_prevus(maintenant: datetime, evts, cfg: dict, memo_nuit: dict | 
 
 def calculer_statut(maintenant, evts, phase, cfg, temp_fn=temperature_prevue, note=None,
                     nest_etat: dict | None = None, base: float | None = None,
-                    nuit: Nuit | None = None, memo_nuit: dict | None = None) -> dict:
+                    nuit: Nuit | None = None, memo_nuit: dict | None = None, eco_voulu: bool = False) -> dict:
     actuelle = (nest_etat["consigne"] if nest_etat and not nest_etat["eco"] and nest_etat["consigne"] is not None
                 else cfg["consigne_normale"])
     normale = base if base is not None else actuelle
@@ -479,6 +540,12 @@ def calculer_statut(maintenant, evts, phase, cfg, temp_fn=temperature_prevue, no
         etat, titre = "pointe", f"Pic en cours jusqu'à {h(phase.fin)}"
         details = [f"Chauffage réduit ({pendant_texte(cfg, phase.temp_ext)}).",
                    f"Retour à la consigne habituelle à {h(phase.fin)}."]
+    elif phase is not None and phase.nom == "prechauffage" and eco_voulu:
+        etat, titre = "annonce", f"Pic prévu {jour(phase.debut, maintenant)} de {h(phase.debut)} à {h(phase.fin)}"
+        details = ["Le Nest reste en mode Eco : pas de préchauffage."]
+    elif phase is not None and phase.nom == "retour" and eco_voulu:
+        etat, titre = "retour", f"Pic terminé à {h(phase.fin)}"
+        details = ["Le Nest reste en mode Eco."]
     elif phase is not None and phase.nom == "prechauffage":
         etat, titre = "prechauffage", f"Préchauffage avant le pic de {h(phase.debut)}"
         details = [f"Consigne montée de {deg(cfg['prechauffage']['hausse'])} jusqu'à {h(phase.debut)}.",
@@ -573,10 +640,35 @@ def executer(maintenant: datetime, cfg: dict, simulation: bool) -> tuple[dict, l
 
     phase = phase_actuelle(maintenant, evts, cfg)
     nuit = nuit_en_cours(maintenant, evts, cfg)
+    # Lue AVANT l'état du Nest : l'app met le Nest en Eco, puis écrit la programmation.
+    prog = lire_prog_eco()
     nest = Nest(os.environ["NEST_PROJET"], os.environ["NEST_CLIENT_ID"],
                 os.environ["NEST_CLIENT_SECRET"], os.environ["NEST_REFRESH_TOKEN"],
                 os.environ.get("NEST_APPAREIL") or None)
     etat = nest.etat()  # jamais affiché dans les journaux : ils sont publics
+
+    # Mode Eco activé dans l'app, avec ou sans heure de fin (jamais écrite dans les journaux).
+    eco_voulu, actions_eco = False, []
+    if prog is not None:
+        if prog.fin is not None and maintenant >= prog.fin:
+            if phase is not None and phase.nom == "pointe":
+                pass  # le pic garde l'Eco ; le retour le quittera, puis la programmation sera effacée
+            else:
+                if etat["eco"] and phase is None:
+                    actions_eco = [("eco", False)]
+                    print(f"{'[simulation] ' if simulation else ''}eco (fin programmée)")
+                    if not simulation:
+                        nest.eco(False)  # le Nest revient à la consigne d'avant l'Eco
+                        etat = nest.etat()
+                        notifier("Fin du mode Eco", "Retour à la consigne d'avant l'Eco.", 3, ["white_check_mark"])
+                if not simulation:
+                    effacer_prog_eco()
+        elif etat["eco"]:
+            eco_voulu = True
+        elif maintenant - prog.modifiee > timedelta(minutes=10):
+            # Eco quitté ailleurs (Google Home, thermostat) : la programmation ne sert plus.
+            if not simulation:
+                effacer_prog_eco()
 
     ancienne = lire_statut().get("memoire") or {}
     # Mémoire de la nuit en cours (baisse faite ? consigne d'avant la nuit ?), gardée dans docs/statut.json.
@@ -604,9 +696,12 @@ def executer(maintenant: datetime, cfg: dict, simulation: bool) -> tuple[dict, l
 
     def statut(note=None):
         st = calculer_statut(maintenant, evts, phase, cfg, note=note or note_essai(), nest_etat=etat, base=base,
-                             nuit=nuit, memo_nuit=memo_nuit)
+                             nuit=nuit, memo_nuit=memo_nuit, eco_voulu=eco_voulu)
         st["memoire"] = dict(memoire, nuit=memo_nuit) if memo_nuit else memoire
         return st
+
+    if actions_eco:
+        return statut(), actions_eco
 
     if phase is None and nuit is not None:
         if etat["mode"] != "HEAT":
@@ -636,6 +731,9 @@ def executer(maintenant: datetime, cfg: dict, simulation: bool) -> tuple[dict, l
     if etat["mode"] != "HEAT":
         print("Le Nest n'est pas en mode chauffage : on n'y touche pas.")
         return statut("Le Nest n'est pas en mode chauffage : aucune action."), []
+    if eco_voulu:
+        print("Mode Eco voulu dans l'app : on n'y touche pas.")
+        return statut(), []
 
     acts = actions_voulues(phase, etat, cfg, base)
     if not acts:

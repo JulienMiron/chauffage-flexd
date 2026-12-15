@@ -51,6 +51,22 @@ Supprimer la variable (ou mettre `0`) pour reprendre.
 
 Note : dans un dépôt public, GitHub désactive les tâches planifiées après 60 jours sans activité. Si ça arrive, les réactiver dans l'onglet Actions.
 
+## Mode Eco avec heure de fin (app)
+
+Dans l'app, « Passer en mode Eco » demande jusqu'à quand : une heure précise, ou « Activer sans heure de fin ». En mode Eco, toucher le même bouton permet de changer l'heure de fin ou de quitter l'Eco. À l'heure de fin, le script (aux 5 minutes) quitte le mode Eco et le Nest revient à la consigne d'avant.
+
+- Tant que ce mode Eco dure, le script n'y touche pas : pas de baisse de nuit, pas de préchauffage, pas de sortie d'Eco après un pic. Si l'heure de fin tombe pendant un pic, l'Eco reste jusqu'à la fin du pic.
+- Si tu quittes l'Eco ailleurs (Google Home, thermostat), le script efface la programmation.
+- L'heure de fin est gardée dans la variable de dépôt `ECO_FIN`, visible seulement par toi. Le script la lit par l'API et ne l'écrit jamais dans les journaux, la page publique ou `journal.csv`.
+
+Mise en place (une seule fois) :
+1. GitHub → photo de profil → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token.
+   Repository access : « Only select repositories » → `chauffage-flexd`. Permissions du dépôt : **Variables : Read and write**. Expiration au choix (ex. 1 an).
+2. Dans le dépôt : Settings → Secrets and variables → Actions → New repository secret `JETON_VARIABLES` = ce jeton.
+3. Dans l'app (⚙︎) : coller le même jeton dans « Jeton GitHub », enregistrer, puis refaire le code QR pour le cellulaire.
+
+Sans jeton, le mode Eco marche comme avant, sans heure de fin.
+
 ## Statut et notifications
 
 - **Page de statut** : https://julienmiron.ca/chauffage-flexd/ (à ajouter à l'écran d'accueil du cellulaire).
@@ -60,5 +76,5 @@ Note : dans un dépôt public, GitHub désactive les tâches planifiées après 
 - **Chien de garde** : à chaque passage, le workflow fait signe à healthchecks.io (secret `HC_PING_URL`).
   Si plus rien ne roule pendant une heure (Pi débranché, Internet coupé, jeton GitHub expiré), healthchecks.io envoie une alerte sur ntfy.
 - **Prochains changements** : la page et l'app listent ce que le script fera dans les 48 prochaines heures (baisse de nuit, remontée, préchauffage, pic, retour). La page publique les écrit par rapport à la consigne habituelle ; l'app privée les écrit en degrés.
-- **App privée** : https://julienmiron.ca/chauffage-flexd/app/ — consigne, mode Eco, température intérieure, statut Flex D, prochains changements et historique des notifications.
+- **App privée** : https://julienmiron.ca/chauffage-flexd/app/ — consigne, mode Eco (avec ou sans heure de fin), température intérieure, statut Flex D, prochains changements et historique des notifications.
   Les accès Google sont entrés une fois (transfert par code QR) et restent seulement dans l'appareil ; sans eux, l'app n'affiche rien.

@@ -106,6 +106,19 @@ const DEPOT = "JulienMiron/chauffage-flexd";
 const ETIQUETTES = { aucun: "Normal", annonce: "Pic annoncé", prechauffage: "Préchauffage",
   pointe: "Pic en cours", retour: "Fin du pic", nuit: "Nuit", erreur: "Erreur", pause: "En pause" };
 
+const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+function quand(d) {  // « Ce soir, 22 h », « Demain, 7 h 30 », « Vendredi 18 décembre, 17 h »
+  const m = new Date(), j0 = new Date(m.getFullYear(), m.getMonth(), m.getDate());
+  const ecart = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - j0) / 86400000);
+  const hh = d.getHours(), mm = d.getMinutes(), heure = mm ? `${hh} h ${String(mm).padStart(2, "0")}` : `${hh} h`;
+  let mot;
+  if (ecart === 0) mot = hh < 6 && m.getHours() < 6 ? "Cette nuit" : hh >= 18 ? "Ce soir" : "Aujourd'hui";
+  else if (ecart === 1) mot = hh < 6 && m.getHours() >= 18 ? "Cette nuit" : "Demain";
+  else { mot = `${JOURS[d.getDay()]} ${d.getDate() === 1 ? "1er" : d.getDate()} ${MOIS[d.getMonth()]}`; mot = mot[0].toUpperCase() + mot.slice(1); }
+  return `${mot}, ${heure}`;
+}
+
 function el(tag, texte, classe) { const e = document.createElement(tag); e.textContent = texte; if (classe) e.className = classe; return e; }
 
 function ilya(date) {
@@ -173,7 +186,7 @@ async function rafraichir() {
     if (!(s.changements || []).length) ch.append(el("li", "Aucun changement prévu.", "vide"));
     for (const c of s.changements || []) {
       const li = el("li", "");
-      li.append(el("div", c.quand, "quand"), el("div", c.libelle, "titre"), el("div", c.texte, "sous"));
+      li.append(el("div", c.moment ? quand(new Date(c.moment)) : c.quand, "quand"), el("div", c.libelle, "titre"), el("div", c.texte, "sous"));
       ch.append(li);
     }
     liste("prochains", s.prochains, "Aucun pic annoncé.", "prechauffage");

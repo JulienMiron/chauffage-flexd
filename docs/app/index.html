@@ -50,6 +50,11 @@
   .bascule { margin-top:16px; padding:10px 18px; border-radius:999px; border:1px solid var(--trait); font-weight:600; }
   .bascule.actif { background:var(--vert-fond); color:var(--vert); border-color:transparent; }
   #envoi { min-height:20px; margin-top:8px; }
+  .panneau { margin:14px auto 0; max-width:340px; text-align:left; border-top:1px solid var(--trait); padding-top:14px; }
+  .panneau-titre { font-weight:600; font-size:15px; margin-bottom:8px; }
+  .panneau .bouton { margin-top:10px; }
+  .panneau .lien { display:block; margin:10px auto 0; color:var(--doux); font-size:14px; text-decoration:underline; }
+  .panneau button:disabled, .panneau input:disabled { opacity:.45; }
 
   /* Statut Flex D */
   .statut { border-radius:22px; padding:18px 20px; background:var(--vert-fond); }
@@ -108,6 +113,15 @@
         <button class="rond" id="plus" aria-label="Monter">+</button>
       </div>
       <button class="bascule" id="eco">Mode Eco</button>
+      <div class="panneau" id="ecoPanneau" hidden>
+        <div class="panneau-titre" id="ecoTitre">Mode Eco jusqu'à :</div>
+        <input type="datetime-local" id="ecoFin" step="900">
+        <button class="bouton" id="ecoAvecFin">Activer jusqu'à cette heure</button>
+        <button class="bouton second" id="ecoSansFin">Aucune heure de fin</button>
+        <button class="bouton danger" id="ecoQuitter" hidden>Quitter le mode Eco maintenant</button>
+        <div class="doux" id="ecoAide"></div>
+        <button class="lien" id="ecoAnnuler">Annuler</button>
+      </div>
       <div class="doux" id="envoi"></div>
     </div>
 
@@ -140,6 +154,8 @@
       <label for="fSecret">Secret client OAuth</label><input id="fSecret" type="password" autocomplete="off">
       <label for="fJeton">Jeton d'actualisation (NEST_REFRESH_TOKEN)</label><input id="fJeton" type="password" autocomplete="off">
       <label for="fNtfy">Sujet ntfy</label><input id="fNtfy" autocomplete="off">
+      <label for="fGithub">Jeton GitHub (heure de fin du mode Eco)</label><input id="fGithub" type="password" autocomplete="off">
+      <p class="doux">Jeton « fine-grained » limité au dépôt chauffage-flexd, permission « Variables : lecture et écriture ». Sans lui, le mode Eco marche, mais sans heure de fin.</p>
       <div class="erreur" id="cfgErreur"></div>
       <button class="bouton" id="enregistrer">Enregistrer sur cet appareil</button>
       <button class="bouton second" id="btnQr">Code QR pour le cellulaire</button>
@@ -173,7 +189,7 @@ if (location.hash.startsWith("#config=")) {
 
 function lireFormulaire() {
   return { projet: $("fProjet").value.trim(), client: $("fClient").value.trim(), secret: $("fSecret").value.trim(),
-           jeton: $("fJeton").value.trim(), ntfy: $("fNtfy").value.trim() };
+           jeton: $("fJeton").value.trim(), ntfy: $("fNtfy").value.trim(), github: $("fGithub").value.trim() };
 }
 function formulaireValide(c) {
   if (!c.projet || !c.client || !c.secret || !c.jeton) { $("cfgErreur").textContent = "Les quatre premiers champs sont obligatoires."; return false; }
@@ -182,7 +198,7 @@ function formulaireValide(c) {
 function afficherConfig() {
   const c = lireCfg() || {};
   $("fProjet").value = c.projet || ""; $("fClient").value = c.client || ""; $("fSecret").value = c.secret || "";
-  $("fJeton").value = c.jeton || ""; $("fNtfy").value = c.ntfy || "";
+  $("fJeton").value = c.jeton || ""; $("fNtfy").value = c.ntfy || ""; $("fGithub").value = c.github || "";
   $("qrBox").replaceChildren(); $("qrAide").hidden = true;
   $("ecranPrincipal").hidden = true; $("ecranConfig").hidden = false;
 }
@@ -267,7 +283,9 @@ function afficherNest() {
   else if (e.eco) { $("cons").textContent = e.ecoMin != null ? fmt(e.ecoMin) + " °C" : "Eco"; $("consLabel").textContent = "minimum Eco"; }
   else if (e.mode !== "HEAT") { $("cons").textContent = "–"; $("consLabel").textContent = e.mode === "OFF" ? "arrêté" : e.mode.toLowerCase(); }
   else { $("cons").textContent = fmt(e.consigne) + " °C"; $("consLabel").textContent = "consigne"; }
-  $("eco").textContent = e.eco ? "Mode Eco activé — toucher pour quitter" : "Passer en mode Eco";
+  $("eco").textContent = !e.eco ? "Passer en mode Eco"
+    : progEco instanceof Date ? `Eco jusqu'à : ${quand(progEco).toLowerCase()} — toucher pour changer`
+    : "Mode Eco activé — toucher pour changer";
   $("eco").classList.toggle("actif", e.eco);
   $("eco").disabled = e.mode !== "HEAT";
 }
@@ -291,18 +309,117 @@ function ajuster(delta) {
 }
 $("plus").onclick = () => ajuster(0.5);
 $("moins").onclick = () => ajuster(-0.5);
-$("eco").onclick = async () => {
-  if (!etatNest) return;
-  const vers = !etatNest.eco; $("envoi").textContent = "…";
+$("eco").onclick = () => { if (etatNest && etatNest.mode === "HEAT") ouvrirPanneauEco(); };
+
+// ---------------------------------------------------------------- mode Eco avec heure de fin
+// L'heure de fin est gardée dans la variable de dépôt ECO_FIN (visible seulement par toi) ;
+// le script la lit aux 5 minutes et quitte l'Eco à l'heure dite. « aucune » : pas d'heure de fin.
+const VAR_ECO = "ECO_FIN", CLE_AVANT_ECO = "chauffage.avantEco";
+let progEco;  // undefined : inconnue (pas de jeton) ; null : aucune programmation ; "aucune" ; Date
+
+async function gh(methode, corps) {
+  const c = lireCfg(); if (!c || !c.github) throw new Error("jeton GitHub manquant dans les réglages");
+  const url = `https://api.github.com/repos/${DEPOT}/actions/variables` + (methode === "POST" ? "" : "/" + VAR_ECO);
+  const entetes = { Authorization: "Bearer " + c.github, Accept: "application/vnd.github+json" };
+  if (corps) entetes["Content-Type"] = "application/json";
+  const r = await fetch(url, { method: methode, headers: entetes, body: corps ? JSON.stringify(corps) : undefined, cache: "no-store" });
+  if ((methode === "GET" || methode === "DELETE") && r.status === 404) return null;
+  if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error("GitHub : " + (d.message || r.status)); }
+  return r.status === 204 ? null : r.json().catch(() => null);
+}
+async function lireProg() {
+  const c = lireCfg(); if (!c || !c.github) { progEco = undefined; return; }
   try {
-    await commande("ThermostatEco.SetMode", { mode: vers ? "MANUAL_ECO" : "OFF" });
-    $("envoi").textContent = vers ? "Mode Eco activé" : "Mode Eco désactivé";
+    const v = await gh("GET");
+    progEco = !v || !v.value ? null : v.value === "aucune" ? "aucune" : new Date(v.value);
+  } catch (e) { progEco = undefined; }
+}
+async function ecrireProg(valeur) {  // Date, "aucune", ou null pour effacer
+  if (valeur === null) { await gh("DELETE"); progEco = null; return; }
+  const v = valeur === "aucune" ? "aucune" : valeur.toISOString().replace(/\.\d{3}Z$/, "Z");
+  try { await gh("PATCH", { name: VAR_ECO, value: v }); }
+  catch (e) { await gh("POST", { name: VAR_ECO, value: v }); }  // la variable n'existait pas encore
+  progEco = valeur;
+}
+
+const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+function quand(d) {  // « Ce soir, 22 h », « Demain, 7 h 30 », « Vendredi 18 décembre, 17 h »
+  const m = new Date(), j0 = new Date(m.getFullYear(), m.getMonth(), m.getDate());
+  const ecart = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - j0) / 86400000);
+  const hh = d.getHours(), mm = d.getMinutes(), heure = mm ? `${hh} h ${String(mm).padStart(2, "0")}` : `${hh} h`;
+  let mot;
+  if (ecart === 0) mot = hh < 6 && m.getHours() < 6 ? "Cette nuit" : hh >= 18 ? "Ce soir" : "Aujourd'hui";
+  else if (ecart === 1) mot = hh < 6 && m.getHours() >= 18 ? "Cette nuit" : "Demain";
+  else { mot = `${JOURS[d.getDay()]} ${d.getDate() === 1 ? "1er" : d.getDate()} ${MOIS[d.getMonth()]}`; mot = mot[0].toUpperCase() + mot.slice(1); }
+  return `${mot}, ${heure}`;
+}
+function versChamp(d) {  // Date → valeur de <input type="datetime-local">
+  const p = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function finParDefaut() {  // dans 3 h, à la demi-heure
+  const d = new Date(Date.now() + 3 * 3600000); d.setSeconds(0, 0);
+  d.setMinutes(d.getMinutes() <= 30 ? 30 : 60); return d;
+}
+
+function ouvrirPanneauEco() {
+  const p = $("ecoPanneau");
+  if (!p.hidden) { p.hidden = true; return; }
+  const eco = etatNest.eco, jetonGh = !!(lireCfg() || {}).github;
+  $("ecoTitre").textContent = eco
+    ? (progEco instanceof Date ? `Mode Eco jusqu'à : ${quand(progEco).toLowerCase()}. Nouvelle heure de fin :` : "Mode Eco activé, sans heure de fin. Heure de fin :")
+    : "Passer en mode Eco jusqu'à :";
+  $("ecoFin").value = versChamp(progEco instanceof Date ? progEco : finParDefaut());
+  $("ecoFin").min = versChamp(new Date());
+  $("ecoAvecFin").textContent = eco ? "Changer l'heure de fin" : "Activer jusqu'à cette heure";
+  $("ecoSansFin").textContent = eco ? "Aucune heure de fin" : "Activer sans heure de fin";
+  $("ecoSansFin").hidden = eco && progEco === "aucune";
+  $("ecoQuitter").hidden = !eco;
+  $("ecoFin").disabled = $("ecoAvecFin").disabled = !jetonGh;
+  $("ecoAide").textContent = jetonGh
+    ? "À l'heure de fin, le script quitte le mode Eco et le Nest revient à la consigne d'avant (vérifié aux 5 minutes)."
+    : "Pour une heure de fin, ajoute ton jeton GitHub dans les réglages (⚙︎).";
+  p.hidden = false;
+}
+$("ecoAnnuler").onclick = () => { $("ecoPanneau").hidden = true; };
+
+async function activerEco(fin) {  // fin : Date ou "aucune"
+  $("ecoPanneau").hidden = true; $("envoi").textContent = "…";
+  try {
+    if (!etatNest.eco) {
+      if (etatNest.consigne != null) localStorage.setItem(CLE_AVANT_ECO, String(etatNest.consigne));
+      await commande("ThermostatEco.SetMode", { mode: "MANUAL_ECO" });
+      etatNest.eco = true;
+    }
+  } catch (e) { $("envoi").textContent = "Échec : " + e.message; return; }
+  try {
+    if ((lireCfg() || {}).github) await ecrireProg(fin);
+    $("envoi").textContent = fin instanceof Date ? `Mode Eco jusqu'à : ${quand(fin).toLowerCase()}` : "Mode Eco activé, sans heure de fin";
+  } catch (e) {
+    $("envoi").textContent = "Mode Eco activé, mais l'heure de fin n'est pas enregistrée (" + e.message + ").";
+  }
+  afficherNest(); afficherChangements(); setTimeout(lireEtAfficherNest, 2000);
+}
+$("ecoAvecFin").onclick = () => {
+  const d = new Date($("ecoFin").value);
+  if (isNaN(d) || d < Date.now() + 5 * 60000) { $("ecoAide").textContent = "Choisis une heure au moins 5 minutes dans le futur."; return; }
+  activerEco(d);
+};
+$("ecoSansFin").onclick = () => activerEco("aucune");
+$("ecoQuitter").onclick = async () => {
+  $("ecoPanneau").hidden = true; $("envoi").textContent = "…";
+  try {
+    await commande("ThermostatEco.SetMode", { mode: "OFF" });
+    etatNest.eco = false;
+    if ((lireCfg() || {}).github) await ecrireProg(null);
+    $("envoi").textContent = "Mode Eco désactivé";
   } catch (e) { $("envoi").textContent = "Échec : " + e.message; }
-  setTimeout(lireEtAfficherNest, 2000);
+  afficherNest(); afficherChangements(); setTimeout(lireEtAfficherNest, 2000);
 };
 
 async function lireEtAfficherNest() {
-  try { etatNest = await lireNest(); afficherNest(); afficherChangements(); }
+  try { [etatNest] = await Promise.all([lireNest(), lireProg()]); afficherNest(); afficherChangements(); }
   catch (e) { $("hvac").textContent = "Thermostat injoignable"; $("envoi").textContent = e.message; }
 }
 
@@ -319,13 +436,26 @@ function consigneHabituelle(s) {
   if (m.consigne_base != null) return m.consigne_base;
   const e = etatNest;
   if (e && e.mode === "HEAT" && !e.eco && e.consigne != null) return e.consigne;
+  const avant = parseFloat(localStorage.getItem(CLE_AVANT_ECO));
+  if (e && e.eco && !isNaN(avant)) return avant;
   return null;
 }
-const CLASSE_CH = { nuit: "ch-nuit", remontee: "ch-chaud", retour: "ch-chaud", prechauffage: "ch-chaud", pointe: "ch-pic" };
+const CLASSE_CH = { nuit: "ch-nuit", remontee: "ch-chaud", retour: "ch-chaud", prechauffage: "ch-chaud", pointe: "ch-pic", fin_eco: "ch-chaud" };
 function afficherChangements() {
   const s = dernierStatut, ul = $("changements"); if (!s) return;
-  const liste = s.changements || [];
+  let liste = s.changements || [];
   ul.replaceChildren();
+  // Mode Eco voulu dans l'app : le script ne baisse pas la nuit et ne préchauffe pas avant sa fin.
+  const ecoProg = etatNest && etatNest.eco && (progEco === "aucune" || progEco instanceof Date);
+  if (ecoProg) {
+    const fin = progEco instanceof Date ? progEco : null;
+    liste = liste.filter(c => c.type === "pointe" || (fin && new Date(c.moment) >= fin));
+    if (fin) liste = [{ moment: fin.toISOString(), type: "fin_eco", quand: quand(fin), libelle: "Fin du mode Eco",
+                        texte: "Retour à la consigne d'avant l'Eco.", ecart: 0 }, ...liste]
+                      .sort((a, b) => new Date(a.moment) - new Date(b.moment));
+    else ul.append(el("li", "Mode Eco sans heure de fin : rien d'autre ne change tant que tu ne le quittes pas.", "doux"));
+    if (!liste.length) return;
+  }
   if (!liste.length) { ul.append(el("li", s.etat === "pause" ? "Automatisation en pause." : "Aucun changement prévu.", "doux")); return; }
   const base = consigneHabituelle(s);
   for (const c of liste) {
@@ -334,7 +464,7 @@ function afficherChangements() {
     ligne.append(el("div", c.libelle, "titre"));
     if (c.type === "pointe") ligne.append(el("div", "Eco", "cible"));
     else if (c.ecart != null && base != null) ligne.append(el("div", fmt(base + c.ecart) + " °C", "cible"));
-    li.append(el("div", c.quand, "quand"), ligne, el("div", c.texte, "sous"));
+    li.append(el("div", c.moment ? quand(new Date(c.moment)) : c.quand, "quand"), ligne, el("div", c.texte, "sous"));
     ul.append(li);
   }
 }
