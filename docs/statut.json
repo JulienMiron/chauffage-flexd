@@ -1,20 +1,12 @@
 {
- "etat": "aucun",
- "titre": "Aucun pic prévu",
+ "etat": "nuit",
+ "titre": "Nuit : consigne baissée de 1 °C",
  "details": [
-  "Consigne habituelle maintenue."
+  "Remontée à 3 h 30, pour une maison réchauffée à 6 h."
  ],
  "prochains": [],
  "recents": [],
  "changements": [
-  {
-   "moment": "2026-12-17T21:30-05:00",
-   "type": "nuit",
-   "quand": "Ce soir, 21 h 30",
-   "libelle": "Baisse pour la nuit",
-   "texte": "Consigne habituelle − 1 °C.",
-   "ecart": -1.0
-  },
   {
    "moment": "2026-12-18T03:30-05:00",
    "type": "remontee",
@@ -38,9 +30,24 @@
    "libelle": "Remontée",
    "texte": "Consigne habituelle, pour une maison réchauffée à 6 h.",
    "ecart": 0.0
+  },
+  {
+   "moment": "2026-12-19T21:30-05:00",
+   "type": "nuit",
+   "quand": "Samedi 19 décembre, 21 h 30",
+   "libelle": "Baisse pour la nuit",
+   "texte": "Consigne habituelle − 1 °C.",
+   "ecart": -1.0
   }
  ],
- "memoire": {},
+ "memoire": {
+  "nuit": {
+   "cle": "2026-12-17",
+   "baissee": true,
+   "consigne_base": 20.5,
+   "consigne_nuit": 19.5
+  }
+ },
  "echecs": 0,
- "depuis": "2026-12-17T18:00-05:00"
+ "depuis": "2026-12-17T21:30-05:00"
 }
