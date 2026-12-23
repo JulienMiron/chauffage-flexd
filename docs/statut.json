@@ -18,7 +18,7 @@
   {
    "moment": "2026-12-24T03:30-05:00",
    "type": "remontee",
-   "quand": "Demain, 3 h 30",
+   "quand": "Cette nuit, 3 h 30",
    "libelle": "Remontée",
    "texte": "Consigne habituelle, pour une maison réchauffée à 6 h.",
    "ecart": 0.0
@@ -42,5 +42,5 @@
  ],
  "memoire": {},
  "echecs": 0,
- "depuis": "2026-12-23T12:00-05:00"
+ "depuis": "2026-12-23T18:00-05:00"
 }
