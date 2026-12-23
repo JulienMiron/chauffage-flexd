@@ -18,7 +18,7 @@
   {
    "moment": "2026-12-23T21:30-05:00",
    "type": "nuit",
-   "quand": "Demain, 21 h 30",
+   "quand": "Ce soir, 21 h 30",
    "libelle": "Baisse pour la nuit",
    "texte": "Consigne habituelle − 1 °C.",
    "ecart": -1.0
@@ -26,7 +26,7 @@
   {
    "moment": "2026-12-24T03:30-05:00",
    "type": "remontee",
-   "quand": "Jeudi 24 décembre, 3 h 30",
+   "quand": "Demain, 3 h 30",
    "libelle": "Remontée",
    "texte": "Consigne habituelle, pour une maison réchauffée à 6 h.",
    "ecart": 0.0
@@ -34,7 +34,7 @@
   {
    "moment": "2026-12-24T21:30-05:00",
    "type": "nuit",
-   "quand": "Jeudi 24 décembre, 21 h 30",
+   "quand": "Demain, 21 h 30",
    "libelle": "Baisse pour la nuit",
    "texte": "Consigne habituelle − 1 °C.",
    "ecart": -1.0
@@ -49,5 +49,5 @@
   }
  },
  "echecs": 0,
- "depuis": "2026-12-22T21:30-05:00"
+ "depuis": "2026-12-23T00:00-05:00"
 }
