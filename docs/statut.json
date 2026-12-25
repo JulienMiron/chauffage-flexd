@@ -30,6 +30,14 @@
    "libelle": "Baisse pour la nuit",
    "texte": "Consigne habituelle − 1 °C.",
    "ecart": -1.0
+  },
+  {
+   "moment": "2026-12-27T03:30-05:00",
+   "type": "remontee",
+   "quand": "Dimanche 27 décembre, 3 h 30",
+   "libelle": "Remontée",
+   "texte": "Consigne habituelle, pour une maison réchauffée à 6 h.",
+   "ecart": 0.0
   }
  ],
  "memoire": {
@@ -38,5 +46,5 @@
   }
  },
  "echecs": 0,
- "depuis": "2026-12-25T00:00-05:00"
+ "depuis": "2026-12-25T03:30-05:00"
 }
