@@ -8,22 +8,6 @@
  "recents": [],
  "changements": [
   {
-   "moment": "2026-12-25T21:30-05:00",
-   "type": "nuit",
-   "quand": "Ce soir, 21 h 30",
-   "libelle": "Baisse pour la nuit",
-   "texte": "Consigne habituelle − 1 °C.",
-   "ecart": -1.0
-  },
-  {
-   "moment": "2026-12-26T03:30-05:00",
-   "type": "remontee",
-   "quand": "Cette nuit, 3 h 30",
-   "libelle": "Remontée",
-   "texte": "Consigne habituelle, pour une maison réchauffée à 6 h.",
-   "ecart": 0.0
-  },
-  {
    "moment": "2026-12-26T21:30-05:00",
    "type": "nuit",
    "quand": "Demain, 21 h 30",
@@ -38,9 +22,21 @@
    "libelle": "Remontée",
    "texte": "Consigne habituelle, pour une maison réchauffée à 6 h.",
    "ecart": 0.0
+  },
+  {
+   "moment": "2026-12-27T21:30-05:00",
+   "type": "nuit",
+   "quand": "Dimanche 27 décembre, 21 h 30",
+   "libelle": "Baisse pour la nuit",
+   "texte": "Consigne habituelle − 1 °C.",
+   "ecart": -1.0
   }
  ],
- "memoire": {},
+ "memoire": {
+  "nuit": {
+   "cle": "2026-12-25"
+  }
+ },
  "echecs": 0,
- "depuis": "2026-12-25T18:00-05:00"
+ "depuis": "2026-12-25T21:30-05:00"
 }
